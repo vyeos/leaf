@@ -1,8 +1,15 @@
+use gpui_kit::RenderImage;
+use image::{Frame, RgbaImage};
 use pdfium_render::prelude::*;
 use std::{
-    env,
+    future::Future,
     path::PathBuf,
-    sync::OnceLock,
+    pin::Pin,
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context as TaskContext, Poll, Waker},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +61,7 @@ pub struct SearchMatch {
 }
 
 static PDFIUM: OnceLock<Result<&'static Pdfium, String>> = OnceLock::new();
+pub static PDFIUM_MUTEX: Mutex<()> = Mutex::new(());
 
 pub fn get_pdfium() -> anyhow::Result<&'static Pdfium> {
     let res = PDFIUM.get_or_init(|| {
@@ -71,6 +79,7 @@ pub fn get_pdfium() -> anyhow::Result<&'static Pdfium> {
 }
 
 pub fn collect_page_sizes(doc: &PdfDocument) -> Vec<PageSize> {
+    let _guard = PDFIUM_MUTEX.lock().unwrap();
     doc.pages()
         .iter()
         .map(|page| PageSize {
@@ -80,40 +89,52 @@ pub fn collect_page_sizes(doc: &PdfDocument) -> Vec<PageSize> {
         .collect()
 }
 
-pub fn render_page_png(
+const MAX_RENDER_WIDTH_PX: i32 = 2200;
+
+pub fn render_page_image(
     doc: &PdfDocument,
-    doc_id: u64,
     page_index: usize,
     target_width_px: i32,
-    kind: &str,
-) -> anyhow::Result<PathBuf> {
-    let output = env::temp_dir().join(format!(
-        "pdf-rust-{}-{}-{}-{}-{}.png",
-        std::process::id(),
-        doc_id,
-        kind,
-        page_index,
-        target_width_px
-    ));
-
-    if output.exists() {
-        return Ok(output);
-    }
-
+) -> anyhow::Result<Arc<RenderImage>> {
     let page = doc
         .pages()
         .get(page_index as i32)
         .map_err(|e| anyhow::anyhow!("Page {page_index} not found: {e}"))?;
 
-    let config = PdfRenderConfig::new().set_target_width(target_width_px.max(16));
-    let rendered = page.render_with_config(&config)?;
-    let image = rendered.as_image()?;
-    image.save(&output)?;
+    let config = PdfRenderConfig::new()
+        .set_target_width(target_width_px.clamp(16, MAX_RENDER_WIDTH_PX))
+        .set_format(PdfBitmapFormat::BGRA)
+        // pdfium-render defaults to FPDF_REVERSE_BYTE_ORDER (RGBA output). gpui's
+        // RenderImage expects BGRA, so keep pdfium's native byte order.
+        .set_reverse_byte_order(false);
 
-    Ok(output)
+    let bitmap = page.render_with_config(&config)?;
+    let width = bitmap.width().max(1) as u32;
+    let height = bitmap.height().max(1) as u32;
+    let raw = bitmap.as_raw_bytes();
+
+    let expected_len = (width as usize) * (height as usize) * 4;
+    let bgra_bytes = if raw.len() == expected_len {
+        raw
+    } else {
+        let stride = raw.len() / (height as usize).max(1);
+        let row_bytes = (width as usize) * 4;
+        let mut tightly_packed = Vec::with_capacity(expected_len);
+        for y in 0..(height as usize) {
+            let start = y * stride;
+            tightly_packed.extend_from_slice(&raw[start..start + row_bytes]);
+        }
+        tightly_packed
+    };
+
+    let buffer = RgbaImage::from_raw(width, height, bgra_bytes)
+        .ok_or_else(|| anyhow::anyhow!("Invalid bitmap dimensions {width}x{height}"))?;
+    let frame = Frame::new(buffer);
+    Ok(Arc::new(RenderImage::new(vec![frame])))
 }
 
 pub fn extract_page_chars(doc: &PdfDocument, page_index: usize) -> anyhow::Result<Vec<PageChar>> {
+    let _guard = PDFIUM_MUTEX.lock().unwrap();
     let page = doc
         .pages()
         .get(page_index as i32)
@@ -146,6 +167,7 @@ pub fn search_document(doc: &PdfDocument, query: &str) -> Vec<SearchMatch> {
         return Vec::new();
     }
 
+    let _guard = PDFIUM_MUTEX.lock().unwrap();
     let options = PdfSearchOptions::new();
     let mut matches = Vec::new();
 
@@ -170,4 +192,258 @@ pub fn search_document(doc: &PdfDocument, query: &str) -> Vec<SearchMatch> {
     }
 
     matches
+}
+
+pub struct WakeSignal {
+    notified: AtomicBool,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl WakeSignal {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            notified: AtomicBool::new(false),
+            waker: Mutex::new(None),
+        })
+    }
+
+    pub fn notify(&self) {
+        self.notified.store(true, Ordering::Release);
+        if let Some(waker) = self.waker.lock().unwrap().take() {
+            waker.wake();
+        }
+    }
+
+    pub fn wait(self: &Arc<Self>) -> WaitFuture {
+        WaitFuture {
+            signal: Arc::clone(self),
+        }
+    }
+}
+
+pub struct WaitFuture {
+    signal: Arc<WakeSignal>,
+}
+
+impl Future for WaitFuture {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Self::Output> {
+        if self.signal.notified.swap(false, Ordering::AcqRel) {
+            return Poll::Ready(());
+        }
+        *self.signal.waker.lock().unwrap() = Some(cx.waker().clone());
+        if self.signal.notified.swap(false, Ordering::AcqRel) {
+            *self.signal.waker.lock().unwrap() = None;
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+pub enum RenderResult {
+    Page {
+        doc_id: u64,
+        page_index: usize,
+        zoom_bucket: u32,
+        image: Arc<RenderImage>,
+    },
+    Thumb {
+        doc_id: u64,
+        page_index: usize,
+        image: Arc<RenderImage>,
+    },
+}
+
+struct WorkerState {
+    doc_id: u64,
+    active_zoom_bucket: u32,
+    pdf_path: Option<PathBuf>,
+    wanted_pages: Vec<(usize, u32, i32)>,
+    wanted_thumbs: Vec<(usize, i32)>,
+    completed: Vec<RenderResult>,
+}
+
+pub struct RenderWorker {
+    shared: Arc<(Mutex<WorkerState>, Condvar)>,
+}
+
+impl RenderWorker {
+    pub fn spawn() -> (Self, Arc<WakeSignal>) {
+        let signal = WakeSignal::new();
+        let shared = Arc::new((
+            Mutex::new(WorkerState {
+                doc_id: 0,
+                active_zoom_bucket: 100,
+                pdf_path: None,
+                wanted_pages: Vec::new(),
+                wanted_thumbs: Vec::new(),
+                completed: Vec::new(),
+            }),
+            Condvar::new(),
+        ));
+
+        let worker_shared = Arc::clone(&shared);
+        let worker_signal = Arc::clone(&signal);
+
+        std::thread::Builder::new()
+            .name("pdfium-render-worker".into())
+            .spawn(move || Self::worker_loop(worker_shared, worker_signal))
+            .expect("Failed to spawn PDFium render worker");
+
+        (Self { shared }, signal)
+    }
+
+    pub fn set_document(&self, doc_id: u64, path: PathBuf) {
+        let (lock, cvar) = &*self.shared;
+        let mut state = lock.lock().unwrap();
+        state.doc_id = doc_id;
+        state.active_zoom_bucket = 100;
+        state.pdf_path = Some(path);
+        state.wanted_pages.clear();
+        state.wanted_thumbs.clear();
+        state.completed.clear();
+        cvar.notify_one();
+    }
+
+    pub fn update_requests(
+        &self,
+        doc_id: u64,
+        active_zoom_bucket: u32,
+        pages: Vec<(usize, u32, i32)>,
+        thumbs: Vec<(usize, i32)>,
+    ) {
+        let (lock, cvar) = &*self.shared;
+        let mut state = lock.lock().unwrap();
+        if state.doc_id != doc_id {
+            return;
+        }
+        state.active_zoom_bucket = active_zoom_bucket;
+        let has_work = !pages.is_empty() || !thumbs.is_empty();
+        state.wanted_pages = pages;
+        state.wanted_thumbs = thumbs;
+        if has_work {
+            cvar.notify_one();
+        }
+    }
+
+    pub fn drain_completed(&self) -> Vec<RenderResult> {
+        let (lock, _) = &*self.shared;
+        let mut state = lock.lock().unwrap();
+        std::mem::take(&mut state.completed)
+    }
+
+    fn worker_loop(shared: Arc<(Mutex<WorkerState>, Condvar)>, signal: Arc<WakeSignal>) {
+        let mut cached_doc_id: u64 = 0;
+        let mut cached_doc: Option<PdfDocument<'static>> = None;
+
+        loop {
+            let (job_doc_id, job_path, page_job, thumb_job) = {
+                let (lock, cvar) = &*shared;
+                let mut state = lock.lock().unwrap();
+                loop {
+                    if !state.wanted_pages.is_empty() {
+                        let job = state.wanted_pages.remove(0);
+                        break (state.doc_id, state.pdf_path.clone(), Some(job), None);
+                    }
+                    if !state.wanted_thumbs.is_empty() {
+                        let job = state.wanted_thumbs.remove(0);
+                        break (state.doc_id, state.pdf_path.clone(), None, Some(job));
+                    }
+                    state = cvar.wait(state).unwrap();
+                }
+            };
+
+            let Some(path) = job_path else {
+                continue;
+            };
+
+            let result = {
+                let _pdfium_guard = PDFIUM_MUTEX.lock().unwrap();
+
+                if cached_doc_id != job_doc_id {
+                    cached_doc = None;
+                    if let Ok(pdfium) = get_pdfium() {
+                        if let Ok(doc) = pdfium.load_pdf_from_file(&path, None) {
+                            cached_doc = Some(doc);
+                            cached_doc_id = job_doc_id;
+                        }
+                    }
+                }
+
+                let Some(doc) = cached_doc.as_ref() else {
+                    continue;
+                };
+
+                if let Some((page_index, zoom_bucket, target_w)) = page_job {
+                    render_page_image(doc, page_index, target_w)
+                        .ok()
+                        .map(|image| RenderResult::Page {
+                            doc_id: job_doc_id,
+                            page_index,
+                            zoom_bucket,
+                            image,
+                        })
+                } else if let Some((page_index, thumb_w)) = thumb_job {
+                    render_page_image(doc, page_index, thumb_w)
+                        .ok()
+                        .map(|image| RenderResult::Thumb {
+                            doc_id: job_doc_id,
+                            page_index,
+                            image,
+                        })
+                } else {
+                    None
+                }
+            };
+
+            if let Some(rendered) = result {
+                let (lock, _) = &*shared;
+                let mut state = lock.lock().unwrap();
+                let still_relevant = match &rendered {
+                    RenderResult::Page {
+                        doc_id,
+                        zoom_bucket,
+                        ..
+                    } => *doc_id == state.doc_id && *zoom_bucket == state.active_zoom_bucket,
+                    RenderResult::Thumb { doc_id, .. } => *doc_id == state.doc_id,
+                };
+                if still_relevant {
+                    state.completed.push(rendered);
+                    signal.notify();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rendered_page_bytes_are_bgra() {
+        let pdfium = get_pdfium().unwrap();
+        let mut doc = pdfium.create_new_pdf().unwrap();
+        let mut page = doc.pages_mut().create_page_at_start(PdfPagePaperSize::a4()).unwrap();
+        let mut rect = PdfPagePathObject::new_rect(
+            &doc,
+            PdfRect::new_from_values(0.0, 0.0, 1000.0, 1000.0),
+            None,
+            None,
+            Some(PdfColor::new(255, 40, 10, 255)),
+        )
+        .unwrap();
+        rect.set_fill_and_stroke_mode(PdfPathFillMode::Winding, false)
+            .unwrap();
+        page.objects_mut().add_path_object(rect).unwrap();
+
+        drop(page);
+
+        let image = render_page_image(&doc, 0, 16).unwrap();
+        let bytes = image.as_bytes(0).unwrap();
+        // Fill colour is R=255 G=40 B=10; gpui expects BGRA.
+        assert_eq!(&bytes[..4], &[10, 40, 255, 255]);
+    }
 }

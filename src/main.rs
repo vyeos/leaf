@@ -6,14 +6,16 @@ use gpui_kit::{
     *,
 };
 use pdf_doc::{
-    NormRect, PageChar, PageSize, SearchMatch, collect_page_sizes, extract_page_chars,
-    get_pdfium, render_page_png, search_document,
+    NormRect, PDFIUM_MUTEX, PageChar, PageSize, RenderResult, RenderWorker, SearchMatch,
+    collect_page_sizes, extract_page_chars, get_pdfium, search_document,
 };
 use pdfium_render::prelude::PdfDocument;
 
 use std::{
     collections::HashMap,
     path::PathBuf,
+    sync::Arc,
+    time::Duration,
 };
 
 const BACKGROUND: u32 = 0x111111;
@@ -30,6 +32,8 @@ const PAGE_GAP: f32 = 20.0;
 const VIEWER_PADDING: f32 = 20.0;
 const THUMB_WIDTH: f32 = 164.0;
 const THUMB_GAP: f32 = 10.0;
+const THUMB_EXTRA_H: f32 = 28.0;
+const MAX_CACHED_PAGES: usize = 48;
 
 #[derive(Clone, Copy, Debug)]
 struct TextSelection {
@@ -61,9 +65,10 @@ struct PdfViewer {
     zoom: f32,
     status: String,
 
-    // Lazy render caches
-    page_cache: HashMap<(usize, u32), PathBuf>,
-    thumb_cache: HashMap<usize, PathBuf>,
+    // Background render worker & in-memory caches
+    worker: RenderWorker,
+    page_cache: HashMap<(usize, u32), Arc<RenderImage>>,
+    thumb_cache: HashMap<usize, Arc<RenderImage>>,
     page_chars_cache: HashMap<usize, Vec<PageChar>>,
 
     // Page jump input
@@ -80,7 +85,13 @@ struct PdfViewer {
     selection: Option<TextSelection>,
     is_selecting: bool,
 
+    // Zoom debounce
+    zoom_generation: u64,
+    is_zooming: bool,
+    _zoom_task: Option<Task<()>>,
+
     _subscriptions: Vec<Subscription>,
+    _render_task: Task<()>,
 }
 
 impl PdfViewer {
@@ -98,6 +109,21 @@ impl PdfViewer {
         let page_sub = cx.subscribe_in(&page_input, window, Self::on_page_input_event);
         let search_sub = cx.subscribe_in(&search_input, window, Self::on_search_input_event);
 
+        let (worker, signal) = RenderWorker::spawn();
+        let _render_task = cx.spawn(async move |this, cx| {
+            loop {
+                signal.wait().await;
+                let ok = this
+                    .update(cx, |viewer, cx| {
+                        viewer.collect_rendered_images(cx);
+                    })
+                    .is_ok();
+                if !ok {
+                    break;
+                }
+            }
+        });
+
         Self {
             focus_handle,
             scroll_handle: ScrollHandle::new(),
@@ -109,6 +135,7 @@ impl PdfViewer {
             current_page: 0,
             zoom: 1.0,
             status: "Open a PDF (Ctrl+O) to start reading".into(),
+            worker,
             page_cache: HashMap::new(),
             thumb_cache: HashMap::new(),
             page_chars_cache: HashMap::new(),
@@ -120,12 +147,96 @@ impl PdfViewer {
             active_match: None,
             selection: None,
             is_selecting: false,
+            zoom_generation: 0,
+            is_zooming: false,
+            _zoom_task: None,
             _subscriptions: vec![page_sub, search_sub],
+            _render_task,
+        }
+    }
+
+    fn clear_image_caches(&mut self, cx: &mut Context<Self>) {
+        for (_, img) in self.page_cache.drain() {
+            cx.drop_image(img, None);
+        }
+        for (_, img) in self.thumb_cache.drain() {
+            cx.drop_image(img, None);
+        }
+    }
+
+    fn collect_rendered_images(&mut self, cx: &mut Context<Self>) {
+        let results = self.worker.drain_completed();
+        if results.is_empty() {
+            return;
+        }
+
+        let target_bucket = self.zoom_bucket();
+        let mut changed = false;
+        for item in results {
+            match item {
+                RenderResult::Page {
+                    doc_id,
+                    page_index,
+                    zoom_bucket,
+                    image,
+                } if doc_id == self.doc_id && zoom_bucket == target_bucket => {
+                    if let Some(old) = self.page_cache.insert((page_index, zoom_bucket), image) {
+                        cx.drop_image(old, None);
+                    }
+                    changed = true;
+                }
+                RenderResult::Page { image, .. } => {
+                    cx.drop_image(image, None);
+                }
+                RenderResult::Thumb {
+                    doc_id,
+                    page_index,
+                    image,
+                } if doc_id == self.doc_id => {
+                    if let Some(old) = self.thumb_cache.insert(page_index, image) {
+                        cx.drop_image(old, None);
+                    }
+                    changed = true;
+                }
+                RenderResult::Thumb { image, .. } => {
+                    cx.drop_image(image, None);
+                }
+            }
+        }
+
+        if self.page_cache.len() > MAX_CACHED_PAGES {
+            let cur = self.current_page;
+            let mut keys: Vec<(usize, u32)> = self.page_cache.keys().copied().collect();
+            keys.sort_by_key(|&(idx, b)| {
+                let wrong_zoom = if b == target_bucket { 0usize } else { 10_000 };
+                wrong_zoom + idx.abs_diff(cur)
+            });
+            for key in keys.into_iter().skip(MAX_CACHED_PAGES) {
+                if let Some(old) = self.page_cache.remove(&key) {
+                    cx.drop_image(old, None);
+                }
+            }
+        }
+
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn render_zoom(&self) -> f32 {
+        if self.zoom <= 1.05 {
+            1.0
+        } else if self.zoom <= 1.55 {
+            1.5
+        } else if self.zoom <= 2.25 {
+            2.2
+        } else {
+            2.8
         }
     }
 
     fn zoom_bucket(&self) -> u32 {
-        (self.zoom * 100.0).round() as u32
+        (self.render_zoom() * 100.0).round() as u32
     }
 
     fn page_display_size(&self, page_index: usize) -> (f32, f32) {
@@ -141,6 +252,24 @@ impl PdfViewer {
         for i in 0..page_index.min(self.page_sizes.len()) {
             let (_, h) = self.page_display_size(i);
             y += h + PAGE_GAP;
+        }
+        y
+    }
+
+    fn thumb_image_height(&self, page_index: usize) -> f32 {
+        let size = self.page_sizes[page_index];
+        let aspect = size.height_pts / size.width_pts;
+        (THUMB_WIDTH * aspect).clamp(60.0, 260.0)
+    }
+
+    fn thumb_card_height(&self, page_index: usize) -> f32 {
+        self.thumb_image_height(page_index) + THUMB_EXTRA_H
+    }
+
+    fn thumb_y_offset(&self, page_index: usize) -> f32 {
+        let mut y = 0.0;
+        for i in 0..page_index.min(self.page_sizes.len()) {
+            y += self.thumb_card_height(i) + THUMB_GAP;
         }
         y
     }
@@ -196,11 +325,14 @@ impl PdfViewer {
             }
         };
 
-        let doc = match pdfium.load_pdf_from_file(&path, None) {
-            Ok(d) => d,
-            Err(err) => {
-                self.status = format!("Failed to open PDF: {err}");
-                return;
+        let doc = {
+            let _guard = PDFIUM_MUTEX.lock().unwrap();
+            match pdfium.load_pdf_from_file(&path, None) {
+                Ok(d) => d,
+                Err(err) => {
+                    self.status = format!("Failed to open PDF: {err}");
+                    return;
+                }
             }
         };
 
@@ -216,14 +348,17 @@ impl PdfViewer {
         self.page_sizes = sizes;
         self.current_page = 0;
         self.zoom = 1.0;
-        self.page_cache.clear();
-        self.thumb_cache.clear();
+        self.is_zooming = false;
+        self.zoom_generation += 1;
+        self._zoom_task = None;
+        self.clear_image_caches(cx);
         self.page_chars_cache.clear();
         self.search_matches.clear();
         self.active_match = None;
         self.selection = None;
         self.is_selecting = false;
 
+        self.worker.set_document(self.doc_id, path.clone());
         self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.thumb_scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.sync_page_input(window, cx);
@@ -259,11 +394,13 @@ impl PdfViewer {
         self.scroll_handle.set_offset(point(px(0.0), px(-y)));
         self.sync_page_input(window, cx);
 
-        // Keep thumbnail sidebar roughly aligned with active page
-        let thumb_y: f32 = target as f32 * (THUMB_WIDTH * 1.3 + THUMB_GAP + 24.0);
+        let thumb_y = self.thumb_y_offset(target);
         let current_thumb_scroll: f32 = (-self.thumb_scroll_handle.offset().y).max(px(0.0)).into();
         let thumb_vp_h: f32 = self.thumb_scroll_handle.bounds().size.height.into();
-        if thumb_vp_h > 0.0 && (thumb_y < current_thumb_scroll || thumb_y > current_thumb_scroll + thumb_vp_h - 120.0) {
+        if thumb_vp_h > 0.0
+            && (thumb_y < current_thumb_scroll
+                || thumb_y > current_thumb_scroll + thumb_vp_h - 140.0)
+        {
             self.thumb_scroll_handle
                 .set_offset(point(px(0.0), px(-(thumb_y - 40.0).max(0.0))));
         }
@@ -290,11 +427,31 @@ impl PdfViewer {
             return;
         }
 
-        let old_scroll_y: f32 = (-self.scroll_handle.offset().y).max(px(0.0)).into();
+        let old_offset = self.scroll_handle.offset();
+        let old_scroll_x: f32 = (-old_offset.x).max(px(0.0)).into();
+        let old_scroll_y: f32 = (-old_offset.y).max(px(0.0)).into();
         let ratio = clamped / old_zoom;
         self.zoom = clamped;
-        self.scroll_handle
-            .set_offset(point(px(0.0), px(-(old_scroll_y * ratio))));
+        self.scroll_handle.set_offset(point(
+            px(-(old_scroll_x * ratio)),
+            px(-(old_scroll_y * ratio)),
+        ));
+
+        self.zoom_generation += 1;
+        let zoom_gen = self.zoom_generation;
+        self.is_zooming = true;
+        self._zoom_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            _ = this.update(cx, |viewer, cx| {
+                if viewer.zoom_generation == zoom_gen {
+                    viewer.is_zooming = false;
+                    cx.notify();
+                }
+            });
+        }));
+
         cx.notify();
     }
 
@@ -326,79 +483,115 @@ impl PdfViewer {
                     found_any = true;
                 }
                 last = i;
+            } else if found_any {
+                break;
             }
             y = bottom + PAGE_GAP;
         }
 
         if !found_any {
             let p = self.current_page.min(self.page_sizes.len() - 1);
-            (p.saturating_sub(1), (p + 1).min(self.page_sizes.len() - 1))
+            (p.saturating_sub(1), (p + 2).min(self.page_sizes.len() - 1))
         } else {
             (
                 first.saturating_sub(1),
-                (last + 1).min(self.page_sizes.len() - 1),
+                (last + 2).min(self.page_sizes.len() - 1),
             )
         }
     }
 
-    fn ensure_lazy_pages_rendered(&mut self) {
-        let Some(doc) = self.document.as_ref() else {
-            return;
+    fn visible_thumb_range(&self) -> (usize, usize) {
+        if self.page_sizes.is_empty() {
+            return (0, 0);
+        }
+        let scroll_y: f32 = (-self.thumb_scroll_handle.offset().y).max(px(0.0)).into();
+        let viewport_h: f32 = {
+            let h: f32 = self.thumb_scroll_handle.bounds().size.height.into();
+            if h > 10.0 { h } else { 700.0 }
         };
+
+        let mut y = 0.0;
+        let mut first = self.page_sizes.len() - 1;
+        let mut last = 0;
+        let mut found_any = false;
+
+        for i in 0..self.page_sizes.len() {
+            let h = self.thumb_card_height(i);
+            let bottom = y + h;
+            if bottom >= scroll_y && y <= scroll_y + viewport_h {
+                if !found_any {
+                    first = i;
+                    found_any = true;
+                }
+                last = i;
+            } else if found_any {
+                break;
+            }
+            y = bottom + THUMB_GAP;
+        }
+
+        if !found_any {
+            let p = self.current_page.min(self.page_sizes.len() - 1);
+            (p.saturating_sub(3), (p + 5).min(self.page_sizes.len() - 1))
+        } else {
+            (
+                first.saturating_sub(3),
+                (last + 3).min(self.page_sizes.len() - 1),
+            )
+        }
+    }
+
+    fn schedule_visible_renders(&self, vis_range: (usize, usize), thumb_range: (usize, usize)) {
         if self.page_sizes.is_empty() {
             return;
         }
 
         let bucket = self.zoom_bucket();
-        let (first, last) = self.visible_page_range();
-        let mut rendered_this_frame = 0;
-
-        for i in first..=last {
-            if !self.page_cache.contains_key(&(i, bucket)) {
-                let (w_px, _) = self.page_display_size(i);
-                let target_w = w_px.round().max(100.0) as i32;
-                match render_page_png(doc, self.doc_id, i, target_w, "page") {
-                    Ok(path) => {
-                        self.page_cache.insert((i, bucket), path);
-                    }
-                    Err(err) => {
-                        self.status = format!("Render error on page {}: {err}", i + 1);
-                    }
-                }
-                rendered_this_frame += 1;
-                if rendered_this_frame >= 4 {
-                    break;
-                }
-            }
-        }
-
-        // Lazy thumbnails around visible sidebar scroll / current page
-        let thumb_scroll_y: f32 = (-self.thumb_scroll_handle.offset().y).max(px(0.0)).into();
-        let thumb_vp_h: f32 = {
-            let h: f32 = self.thumb_scroll_handle.bounds().size.height.into();
-            if h > 10.0 { h } else { 700.0 }
+        let render_zoom = self.render_zoom();
+        let (vis_first, vis_last) = vis_range;
+        let wanted_pages: Vec<(usize, u32, i32)> = if self.is_zooming {
+            Vec::new()
+        } else {
+            let mut pages: Vec<(usize, u32, i32)> = (vis_first..=vis_last)
+                .filter(|&i| !self.page_cache.contains_key(&(i, bucket)))
+                .map(|i| {
+                    let w_px = self.page_sizes[i].width_pts * BASE_SCALE * render_zoom;
+                    (i, bucket, w_px.round().max(100.0) as i32)
+                })
+                .collect();
+            pages.sort_by_key(|&(i, _, _)| i.abs_diff(self.current_page));
+            pages
         };
-        let approx_item_h = THUMB_WIDTH * 1.35 + THUMB_GAP + 24.0;
-        let thumb_first = ((thumb_scroll_y / approx_item_h).floor() as usize)
-            .saturating_sub(2)
-            .min(self.page_sizes.len() - 1);
-        let thumb_last = (((thumb_scroll_y + thumb_vp_h) / approx_item_h).ceil() as usize + 2)
-            .min(self.page_sizes.len() - 1);
 
-        let mut thumbs_rendered = 0;
-        for i in thumb_first..=thumb_last {
-            if !self.thumb_cache.contains_key(&i) {
-                if let Ok(path) =
-                    render_page_png(doc, self.doc_id, i, THUMB_WIDTH as i32, "thumb")
-                {
-                    self.thumb_cache.insert(i, path);
-                }
-                thumbs_rendered += 1;
-                if thumbs_rendered >= 6 {
-                    break;
+        let (t_first, t_last) = thumb_range;
+        let t_center = (t_first + t_last) / 2;
+        let mut wanted_thumbs: Vec<(usize, i32)> = (t_first..=t_last)
+            .filter(|i| !self.thumb_cache.contains_key(i))
+            .map(|i| (i, THUMB_WIDTH as i32))
+            .collect();
+        wanted_thumbs.sort_by_key(|&(i, _)| i.abs_diff(t_center));
+
+        self.worker
+            .update_requests(self.doc_id, bucket, wanted_pages, wanted_thumbs);
+    }
+
+    fn fallback_page_image(&self, page_index: usize, bucket: u32) -> Option<Arc<RenderImage>> {
+        if let Some(exact) = self.page_cache.get(&(page_index, bucket)) {
+            return Some(Arc::clone(exact));
+        }
+        let mut best: Option<(u32, Arc<RenderImage>)> = None;
+        for (&(idx, b), img) in &self.page_cache {
+            if idx == page_index {
+                let diff = b.abs_diff(bucket);
+                if best.as_ref().is_none_or(|(best_diff, _)| diff < *best_diff) {
+                    best = Some((diff, Arc::clone(img)));
                 }
             }
         }
+        if let Some((_, img)) = best {
+            return Some(img);
+        }
+        self.thumb_cache.get(&page_index).cloned()
     }
 
     fn ensure_page_chars(&mut self, page_index: usize) -> Option<&Vec<PageChar>> {
@@ -441,7 +634,7 @@ impl PdfViewer {
         for (i, ch) in chars.iter().enumerate() {
             let (cx, cy) = ch.rect.center();
             let dx = cx - nx;
-            let dy = (cy - ny) * 2.5; // Weight vertical distance more strongly for line selection
+            let dy = (cy - ny) * 2.5;
             let dist = dx * dx + dy * dy;
             if dist < best_dist {
                 best_dist = dist;
@@ -513,11 +706,7 @@ impl PdfViewer {
         self.current_page = m.page_index;
         self.sync_page_input(window, cx);
         let (_, page_h) = self.page_display_size(m.page_index);
-        let match_top = m
-            .rects
-            .first()
-            .map(|r| r.top * page_h)
-            .unwrap_or(0.0);
+        let match_top = m.rects.first().map(|r| r.top * page_h).unwrap_or(0.0);
         let target_y = (self.page_y_offset(m.page_index) + match_top - 120.0).max(0.0);
         self.scroll_handle.set_offset(point(px(0.0), px(-target_y)));
         cx.notify();
@@ -568,17 +757,11 @@ impl PdfViewer {
         }
     }
 
-    fn on_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
         let shift = event.keystroke.modifiers.shift;
         let key = event.keystroke.key.as_str();
 
-        // Global shortcuts that work even when an input is focused
         if ctrl {
             match key {
                 "o" | "O" => {
@@ -636,7 +819,6 @@ impl PdfViewer {
             return;
         }
 
-        // Skip single-key navigation when typing inside an Input
         if self.search_input.focus_handle(cx).is_focused(window)
             || self.page_input.focus_handle(cx).is_focused(window)
         {
@@ -672,11 +854,14 @@ impl PdfViewer {
 impl Render for PdfViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_current_page_from_scroll(window, cx);
-        self.ensure_lazy_pages_rendered();
+
+        let page_count = self.page_sizes.len();
+        let vis_range = self.visible_page_range();
+        let thumb_range = self.visible_thumb_range();
+        self.schedule_visible_renders(vis_range, thumb_range);
 
         let zoom_label = format!("{:.0}%", self.zoom * 100.0);
         let bucket = self.zoom_bucket();
-        let page_count = self.page_sizes.len();
         let has_selection = self.selection.is_some();
 
         let document_name = self
@@ -698,7 +883,6 @@ impl Render for PdfViewer {
             )
         };
 
-        // Pre-collect active selection rects per page
         let mut selection_rects: Vec<NormRect> = Vec::new();
         let selection_page = self.selection.map(|s| s.page_index);
         if let Some(sel) = self.selection {
@@ -712,6 +896,46 @@ impl Render for PdfViewer {
                 }
             }
         }
+
+        // Virtualized page spacer heights
+        let (vis_first, vis_last) = vis_range;
+        let top_page_spacer: f32 = if page_count > 0 {
+            (0..vis_first)
+                .map(|i| self.page_display_size(i).1 + PAGE_GAP)
+                .sum()
+        } else {
+            0.0
+        };
+        let bottom_page_spacer: f32 = if page_count > 0 && vis_last + 1 < page_count {
+            ((vis_last + 1)..page_count)
+                .map(|i| {
+                    let gap = if i + 1 < page_count { PAGE_GAP } else { 0.0 };
+                    self.page_display_size(i).1 + gap
+                })
+                .sum()
+        } else {
+            0.0
+        };
+
+        // Virtualized thumbnail spacer heights
+        let (thumb_first, thumb_last) = thumb_range;
+        let top_thumb_spacer: f32 = if page_count > 0 {
+            (0..thumb_first)
+                .map(|i| self.thumb_card_height(i) + THUMB_GAP)
+                .sum()
+        } else {
+            0.0
+        };
+        let bottom_thumb_spacer: f32 = if page_count > 0 && thumb_last + 1 < page_count {
+            ((thumb_last + 1)..page_count)
+                .map(|i| {
+                    let gap = if i + 1 < page_count { THUMB_GAP } else { 0.0 };
+                    self.thumb_card_height(i) + gap
+                })
+                .sum()
+        } else {
+            0.0
+        };
 
         div()
             .id("root")
@@ -757,7 +981,6 @@ impl Render for PdfViewer {
                             .flex()
                             .items_center()
                             .gap_2()
-                            // OPEN
                             .child(
                                 div()
                                     .id("open-pdf")
@@ -774,13 +997,16 @@ impl Render for PdfViewer {
                                         this.open_pdf_dialog(window, cx);
                                     })),
                             )
-                            // SEARCH TOGGLE
                             .child(
                                 div()
                                     .id("toggle-search")
                                     .px_3()
                                     .py_2()
-                                    .bg(rgb(if self.search_open { SURFACE_HOVER } else { SURFACE }))
+                                    .bg(rgb(if self.search_open {
+                                        SURFACE_HOVER
+                                    } else {
+                                        SURFACE
+                                    }))
                                     .rounded(px(4.0))
                                     .text_sm()
                                     .cursor_pointer()
@@ -795,7 +1021,6 @@ impl Render for PdfViewer {
                                         cx.notify();
                                     })),
                             )
-                            // COPY SELECTION
                             .when(has_selection, |el| {
                                 el.child(
                                     div()
@@ -813,7 +1038,6 @@ impl Render for PdfViewer {
                                         })),
                                 )
                             })
-                            // ZOOM OUT
                             .child(
                                 div()
                                     .id("zoom-out")
@@ -827,9 +1051,7 @@ impl Render for PdfViewer {
                                         this.change_zoom(-0.1, cx);
                                     })),
                             )
-                            // ZOOM LABEL
                             .child(div().w(px(55.0)).text_center().text_sm().child(zoom_label))
-                            // ZOOM IN
                             .child(
                                 div()
                                     .id("zoom-in")
@@ -851,7 +1073,7 @@ impl Render for PdfViewer {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    // SIDEBAR WITH REAL THUMBNAILS
+                    // VIRTUALIZED THUMBNAIL SIDEBAR
                     .child(
                         div()
                             .w(px(220.0))
@@ -876,59 +1098,89 @@ impl Render for PdfViewer {
                                     .flex_1()
                                     .w_full()
                                     .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(THUMB_GAP))
                                     .overflow_y_scroll()
                                     .track_scroll(&self.thumb_scroll_handle)
-                                    .children((0..page_count).map(|i| {
-                                        let size = self.page_sizes[i];
-                                        let aspect = size.height_pts / size.width_pts;
-                                        let thumb_h = (THUMB_WIDTH * aspect).clamp(60.0, 260.0);
-                                        let is_current = i == self.current_page;
-                                        let thumb_path = self.thumb_cache.get(&i).cloned();
+                                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                                    .when(page_count > 0, |el| {
+                                        el.child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .flex_col()
+                                                .when(top_thumb_spacer > 0.0, |c| {
+                                                    c.child(div().w_full().h(px(top_thumb_spacer)))
+                                                })
+                                                .children((thumb_first..=thumb_last).map(|i| {
+                                                    let thumb_h = self.thumb_image_height(i);
+                                                    let card_h = self.thumb_card_height(i);
+                                                    let mb = if i + 1 < page_count { THUMB_GAP } else { 0.0 };
+                                                    let is_current = i == self.current_page;
+                                                    let thumb_img = self.thumb_cache.get(&i).cloned();
 
-                                        div()
-                                            .id(("thumb", i))
-                                            .w_full()
-                                            .flex()
-                                            .flex_col()
-                                            .items_center()
-                                            .gap_1()
-                                            .p_1()
-                                            .rounded(px(6.0))
-                                            .bg(rgb(if is_current { SURFACE_HOVER } else { PANEL }))
-                                            .border_1()
-                                            .border_color(rgb(if is_current { ACCENT } else { SURFACE }))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.jump_to_page(i, window, cx);
-                                            }))
-                                            .child(if let Some(path) = thumb_path {
-                                                img(path)
-                                                    .w(px(THUMB_WIDTH))
-                                                    .h(px(thumb_h))
-                                                    .into_any_element()
-                                            } else {
-                                                div()
-                                                    .w(px(THUMB_WIDTH))
-                                                    .h(px(thumb_h))
-                                                    .bg(rgb(SURFACE))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(format!("Page {}", i + 1))
-                                                    .into_any_element()
-                                            })
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(if is_current { ACCENT } else { MUTED }))
-                                                    .child(format!("{}", i + 1)),
-                                            )
-                                    })),
+                                                    div()
+                                                        .id(("thumb", i))
+                                                        .w_full()
+                                                        .h(px(card_h))
+                                                        .mb(px(mb))
+                                                        .flex()
+                                                        .flex_col()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .p_1()
+                                                        .rounded(px(6.0))
+                                                        .bg(rgb(if is_current {
+                                                            SURFACE_HOVER
+                                                        } else {
+                                                            PANEL
+                                                        }))
+                                                        .border_1()
+                                                        .border_color(rgb(if is_current {
+                                                            ACCENT
+                                                        } else {
+                                                            SURFACE
+                                                        }))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                this.jump_to_page(i, window, cx);
+                                                            },
+                                                        ))
+                                                        .child(if let Some(image) = thumb_img {
+                                                            img(image)
+                                                                .w(px(THUMB_WIDTH))
+                                                                .h(px(thumb_h))
+                                                                .into_any_element()
+                                                        } else {
+                                                            div()
+                                                                .w(px(THUMB_WIDTH))
+                                                                .h(px(thumb_h))
+                                                                .bg(rgb(SURFACE))
+                                                                .flex()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .text_xs()
+                                                                .text_color(rgb(MUTED))
+                                                                .child(format!("Page {}", i + 1))
+                                                                .into_any_element()
+                                                        })
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(rgb(if is_current {
+                                                                    ACCENT
+                                                                } else {
+                                                                    MUTED
+                                                                }))
+                                                                .child(format!("{}", i + 1)),
+                                                        )
+                                                }))
+                                                .when(bottom_thumb_spacer > 0.0, |c| {
+                                                    c.child(
+                                                        div().w_full().h(px(bottom_thumb_spacer)),
+                                                    )
+                                                }),
+                                        )
+                                    }),
                             ),
                     )
                     // PDF VIEWER
@@ -1077,15 +1329,16 @@ impl Render for PdfViewer {
                                         ),
                                 )
                             })
-                            // CONTINUOUS SCROLL PAGE CONTENT
+                            // VIRTUALIZED CONTINUOUS SCROLL PAGE CONTENT
                             .child(
                                 div()
                                     .id("page-scroll")
                                     .flex_1()
                                     .w_full()
                                     .min_h_0()
-                                    .overflow_y_scroll()
+                                    .overflow_scroll()
                                     .track_scroll(&self.scroll_handle)
+                                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                                     .child(if page_count > 0 {
                                         div()
                                             .w_full()
@@ -1093,12 +1346,14 @@ impl Render for PdfViewer {
                                             .flex()
                                             .flex_col()
                                             .items_center()
-                                            .gap(px(PAGE_GAP))
-                                            .children((0..page_count).map(|i| {
+                                            .when(top_page_spacer > 0.0, |c| {
+                                                c.child(div().w_full().h(px(top_page_spacer)))
+                                            })
+                                            .children((vis_first..=vis_last).map(|i| {
                                                 let (w_px, h_px) = self.page_display_size(i);
-                                                let page_image = self.page_cache.get(&(i, bucket)).cloned();
+                                                let mb = if i + 1 < page_count { PAGE_GAP } else { 0.0 };
+                                                let page_image = self.fallback_page_image(i, bucket);
 
-                                                // Gather search highlights for this page
                                                 let mut match_overlays: Vec<(NormRect, bool)> = Vec::new();
                                                 for (m_idx, m) in self.search_matches.iter().enumerate() {
                                                     if m.page_index == i {
@@ -1120,6 +1375,7 @@ impl Render for PdfViewer {
                                                     .relative()
                                                     .w(px(w_px))
                                                     .h(px(h_px))
+                                                    .mb(px(mb))
                                                     .bg(rgb(0xFFFFFF))
                                                     .border_1()
                                                     .border_color(rgb(BORDER))
@@ -1183,8 +1439,8 @@ impl Render for PdfViewer {
                                                             this.is_selecting = false;
                                                         }),
                                                     )
-                                                    .child(if let Some(path) = page_image {
-                                                        img(path)
+                                                    .child(if let Some(image) = page_image {
+                                                        img(image)
                                                             .w(px(w_px))
                                                             .h(px(h_px))
                                                             .into_any_element()
@@ -1200,16 +1456,17 @@ impl Render for PdfViewer {
                                                             .child(format!("Loading page {}...", i + 1))
                                                             .into_any_element()
                                                     })
-                                                    // Text selection highlights
                                                     .children(page_sel_rects.into_iter().map(|r| {
                                                         Self::render_overlay_rect(r, w_px, h_px, 0x4A90E255)
                                                     }))
-                                                    // Search match highlights
                                                     .children(match_overlays.into_iter().map(|(r, active)| {
                                                         let color = if active { 0xE5A34B88 } else { 0xE5A34B3A };
                                                         Self::render_overlay_rect(r, w_px, h_px, color)
                                                     }))
                                             }))
+                                            .when(bottom_page_spacer > 0.0, |c| {
+                                                c.child(div().w_full().h(px(bottom_page_spacer)))
+                                            })
                                             .into_any_element()
                                     } else {
                                         div()
