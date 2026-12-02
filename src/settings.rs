@@ -1,9 +1,10 @@
 //! Remembered state between runs: recent files, the last open document,
 //! per-document page and zoom, sidebar layout and reading preferences.
 //!
-//! Stored as a small line-based text file in `%APPDATA%\rust-pdf\state.txt`
-//! (or `~/.config/rust-pdf/state.txt` elsewhere), so no extra dependencies are
-//! needed and the file stays human-readable.
+//! Stored as a small line-based text file in `%APPDATA%\Quire\state.txt`
+//! (or `~/.config/Quire/state.txt` elsewhere), so no extra dependencies are
+//! needed and the file stays human-readable. State saved under the old
+//! `rust-pdf` folder is picked up once and then saved in the new place.
 
 use std::{
     collections::HashMap,
@@ -71,16 +72,26 @@ impl Default for Settings {
 }
 
 impl Settings {
-    fn file_path() -> Option<PathBuf> {
-        let base = std::env::var_os("APPDATA")
+    fn config_dir() -> Option<PathBuf> {
+        std::env::var_os("APPDATA")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("rust-pdf").join("state.txt"))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    }
+
+    fn file_path() -> Option<PathBuf> {
+        Some(Self::config_dir()?.join("Quire").join("state.txt"))
+    }
+
+    /// Where builds from before the rename to Quire kept their state.
+    fn legacy_file_path() -> Option<PathBuf> {
+        Some(Self::config_dir()?.join("rust-pdf").join("state.txt"))
     }
 
     pub fn load() -> Self {
-        Self::file_path()
-            .and_then(|p| fs::read_to_string(p).ok())
+        [Self::file_path(), Self::legacy_file_path()]
+            .into_iter()
+            .flatten()
+            .find_map(|p| fs::read_to_string(p).ok())
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
     }

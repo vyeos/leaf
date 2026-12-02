@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Quire</title>
+
+  <!-- App tile: the app's chrome colour, with a faint rim so it holds on dark backgrounds -->
+  <rect width="512" height="512" rx="116" fill="#1B1B1E"/>
+  <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="8"/>
+
+  <!-- Back sheet: the "quire" of gathered pages -->
+  <rect x="118" y="104" width="244" height="320" rx="28" fill="#4A4A52" transform="rotate(-12 240 264)"/>
+
+  <!-- Front sheet with a folded corner -->
+  <path d="M184 86 H322 L404 168 V398 A30 30 0 0 1 374 428 H184 A30 30 0 0 1 154 398 V116 A30 30 0 0 1 184 86 Z" fill="#EDEDF0"/>
+  <!-- The fold, in the app's accent orange -->
+  <path d="M322 86 V140 A28 28 0 0 0 350 168 H404 Z" fill="#E5A34B"/>
+
+  <!-- Lines of text; one is highlighted, like a search hit -->
+  <rect x="192" y="198" width="124" height="20" rx="10" fill="#A6A6AF"/>
+  <rect x="178" y="242" width="202" height="46" rx="14" fill="#E5A34B"/>
+  <rect x="196" y="255" width="150" height="20" rx="10" fill="#1B1B1E"/>
+  <rect x="192" y="312" width="170" height="20" rx="10" fill="#A6A6AF"/>
+  <rect x="192" y="356" width="108" height="20" rx="10" fill="#A6A6AF"/>
+</svg>

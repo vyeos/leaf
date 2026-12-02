@@ -47,12 +47,7 @@ impl PdfViewer {
     /// laid out at least once.
     fn fit_zoom(&self, mode: ZoomMode) -> Option<f32> {
         let doc = self.doc.as_ref()?;
-        let bounds = self.scroll_handle.bounds();
-        let vw: f32 = bounds.size.width.into();
-        let vh: f32 = bounds.size.height.into();
-        if vw < 50.0 || vh < 50.0 {
-            return None;
-        }
+        let (vw, vh) = self.viewport_size();
 
         let (pages_across, gaps) = if self.view_mode == ViewMode::TwoPage && doc.page_count() > 1 {
             (2.0, PAGE_GAP)

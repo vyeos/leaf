@@ -27,7 +27,6 @@ gpui_kit::assets::icon_assets!(
         Coffee,
         FileText,
         Ellipsis,
-        BookOpen,
         Columns2,
         Scroll,
         File,
@@ -40,10 +39,17 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
+/// The app logo, for in-app use (`img(LOGO_PATH)`).
+pub const LOGO_PATH: &str = "brand/logo.svg";
+const LOGO_SVG: &[u8] = include_bytes!("../assets/brand/logo.svg");
+
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == LOGO_PATH {
+            return Ok(Some(Cow::Borrowed(LOGO_SVG)));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }

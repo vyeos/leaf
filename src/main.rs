@@ -1,4 +1,4 @@
-//! Rust PDF: a calm, fast PDF reader.
+//! Quire: a calm, fast PDF reader.
 //!
 //! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
 //! - [`viewer`]: viewer state and behaviour
@@ -24,7 +24,7 @@ fn main() {
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Rust PDF".into()),
+                    title: Some("Quire".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

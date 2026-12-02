@@ -138,6 +138,8 @@ pub struct PdfViewer {
     pub(crate) view_mode: ViewMode,
     pub(crate) tone: PageTone,
     pub(crate) scale_factor: f32,
+    /// Page-area size for the current frame (see `update_viewport`).
+    pub(crate) viewport: (f32, f32),
 
     // Sidebar
     pub(crate) sidebar_open: bool,
@@ -236,6 +238,7 @@ impl PdfViewer {
             view_mode: ViewMode::from_key(&settings.view_mode).unwrap_or(ViewMode::Continuous),
             tone: PageTone::from_key(&settings.tone).unwrap_or_default(),
             scale_factor: window.scale_factor(),
+            viewport: (900.0, 700.0),
             sidebar_open: settings.sidebar_open,
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,

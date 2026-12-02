@@ -3,7 +3,8 @@
 
 use super::{OpenDocument, PdfViewer, ViewMode};
 use crate::pdf::PageSize;
-use gpui_kit::Pixels;
+use crate::ui::theme::size;
+use gpui_kit::{Pixels, Window};
 
 /// Logical pixels per PDF point at 100% zoom (96 dpi screen / 72 pt per inch),
 /// so "Actual size" matches the paper size.
@@ -110,14 +111,19 @@ impl Layout {
 }
 
 impl PdfViewer {
+    /// Size of the page area for the frame being built. Worked out from the
+    /// window and the chrome around it, not from the last frame's layout, so
+    /// toggling or resizing the sidebar re-fits the pages in the same frame.
     pub(crate) fn viewport_size(&self) -> (f32, f32) {
-        let bounds = self.scroll_handle.bounds();
-        let w: f32 = bounds.size.width.into();
-        let h: f32 = bounds.size.height.into();
-        (
-            if w > 10.0 { w } else { 900.0 },
-            if h > 10.0 { h } else { 700.0 },
-        )
+        self.viewport
+    }
+
+    pub(crate) fn update_viewport(&mut self, window: &Window) {
+        let win = window.viewport_size();
+        let sidebar = if self.sidebar_open { self.sidebar_width } else { 0.0 };
+        let w = f32::from(win.width) - sidebar;
+        let h = f32::from(win.height) - size::TOOLBAR_H - size::STATUS_H;
+        self.viewport = (w.max(100.0), h.max(100.0));
     }
 
     pub(crate) fn layout(&self) -> Layout {

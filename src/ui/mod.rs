@@ -104,6 +104,7 @@ impl PdfViewer {
     /// and the current page.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scale_factor = window.scale_factor();
+        self.update_viewport(window);
         if !self.has_document() {
             return;
         }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <!-- Simplified mark for 16–32 px (favicons, taskbar, tray): no thin text lines. -->
+  <title id="title">Quire</title>
+  <rect width="64" height="64" rx="14" fill="#1B1B1E"/>
+  <rect x="13" y="12" width="31" height="41" rx="4" fill="#4A4A52" transform="rotate(-12 28.5 32.5)"/>
+  <path d="M22 9 H39 L50 20 V50 A4 4 0 0 1 46 54 H22 A4 4 0 0 1 18 50 V13 A4 4 0 0 1 22 9 Z" fill="#EDEDF0"/>
+  <path d="M39 9 V16 A4 4 0 0 0 43 20 H50 Z" fill="#E5A34B"/>
+  <rect x="21" y="29" width="26" height="9" rx="3" fill="#E5A34B"/>
+</svg>

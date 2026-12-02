@@ -115,7 +115,7 @@ impl PdfViewer {
         }
 
         let name = self.doc.as_ref().map(|d| d.file_name()).unwrap_or_default();
-        window.set_window_title(&format!("{name} — Rust PDF"));
+        window.set_window_title(&format!("{name} — Quire"));
         self.settings.remember_recent(&path);
         self.sync_page_input(window, cx);
         self.save_soon(cx);

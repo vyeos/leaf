@@ -56,15 +56,17 @@ impl PdfViewer {
                             .border_2()
                             .border_dashed()
                             .border_color(rgb(color::CHROME_BORDER))
+                            .child(img(crate::assets::LOGO_PATH).size(px(72.0)))
                             .child(
-                                Icon::new(IconName::BookOpen)
-                                    .size(px(40.0))
-                                    .text_color(rgb(color::TEXT_MUTED)),
+                                div()
+                                    .text_2xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("Quire"),
                             )
                             .child(
                                 div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_base()
+                                    .text_color(rgb(color::TEXT_SECONDARY))
                                     .child("Open a PDF to start reading"),
                             )
                             .child(
