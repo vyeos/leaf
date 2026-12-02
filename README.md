@@ -22,82 +22,143 @@ and ⌘Q quits.
 
 ## Building from source
 
-You need Rust 1.85 or newer (install it from [rustup.rs](https://rustup.rs)),
-plus the PDFium library for your system. Quire looks for PDFium next to its
-executable, in the folders above it (so a copy in the project folder works
-with `cargo run`), and in the folder it was started from. You can also point
-it somewhere else with the `QUIRE_PDFIUM_DIR` environment variable.
-
-Prebuilt PDFium comes from
-[bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases).
-The commands below download the latest release. If Quire reports that PDFium
-failed to load, pick an older release closer to the one `pdfium-render`
-(see `Cargo.toml`) was built for.
+Follow the steps for your system, top to bottom, and copy each block as it is.
+The first time takes a few minutes while Rust compiles everything; later runs
+start in seconds.
 
 ### Windows
 
-Needs the Visual Studio Build Tools ("Desktop development with C++"). Run in
-PowerShell from the project folder:
+Use **PowerShell** (press Start, type `PowerShell`, press Enter).
+
+**1. Install the tools.** Only needed once. This installs Git, Rust and the
+Microsoft C++ build tools. Accept any prompts that appear.
 
 ```powershell
-curl.exe -L -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz
-mkdir pdfium; tar -xzf pdfium.tgz -C pdfium
-copy pdfium\bin\pdfium.dll .
+winget install --id Git.Git -e
+winget install --id Rustlang.Rustup -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Then **close PowerShell and open it again**, so it picks up the new tools.
+
+**2. Get Quire and PDFium.** This puts Quire in a `quire` folder in your
+user folder.
+
+```powershell
+cd ~
+git clone https://github.com/vyeos/quire.git
+cd quire
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+curl.exe -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-$arch.tgz"
+New-Item -ItemType Directory -Force pdfium | Out-Null
+tar -xzf pdfium.tgz -C pdfium
+Copy-Item pdfium\bin\pdfium.dll .
+```
+
+**3. Run it.**
+
+```powershell
 cargo run --release
 ```
 
-On ARM64 Windows, use `pdfium-win-arm64.tgz`.
+**4. Optional: add Quire to the Start menu.**
+
+```powershell
+cargo build --release
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Quire.lnk")
+$shortcut.TargetPath = "$HOME\quire\target\release\quire.exe"
+$shortcut.Save()
+```
 
 ### macOS
 
-Needs the Xcode command line tools:
+Use **Terminal** (press ⌘Space, type `Terminal`, press Enter).
+
+**1. Install the tools.** Only needed once. The first command opens a window
+asking to install Apple's command line tools (which include Git): click
+Install and wait for it to finish before running the rest.
 
 ```sh
 xcode-select --install
 ```
 
-Then, from the project folder (use `pdfium-mac-x64.tgz` on an Intel Mac):
-
 ```sh
-curl -L -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-arm64.tgz
-mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium
-cp pdfium/lib/libpdfium.dylib .
-cargo run --release
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
 ```
 
-If you downloaded PDFium with a browser instead of `curl`, macOS may block the
-library. Clear the quarantine flag with
-`xattr -d com.apple.quarantine libpdfium.dylib`.
+**2. Get Quire and PDFium.** This puts Quire in a `quire` folder in your home
+folder, and picks the right PDFium for Apple Silicon or Intel.
+
+```sh
+cd ~
+git clone https://github.com/vyeos/quire.git
+cd quire
+arch=$([ "$(uname -m)" = "arm64" ] && echo arm64 || echo x64)
+curl -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-$arch.tgz"
+mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium
+cp pdfium/lib/libpdfium.dylib .
+```
+
+**3. Run it.**
+
+```sh
+cargo run --release
+```
 
 ### Linux
 
-Needs a C toolchain, the X11/Wayland and font development packages, and a
-Vulkan driver. On Debian or Ubuntu:
+Use a terminal.
+
+**1. Install the tools.** Only needed once. Run the line for your
+distribution, then install Rust.
+
+Debian, Ubuntu, Linux Mint, Pop!_OS:
 
 ```sh
-sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
-  libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
-  libvulkan1 mesa-vulkan-drivers
+sudo apt update && sudo apt install -y git curl build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan1 mesa-vulkan-drivers
 ```
 
-On Fedora:
+Fedora:
 
 ```sh
-sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel libxkbcommon-x11-devel \
-  wayland-devel libxcb-devel fontconfig-devel freetype-devel vulkan-loader mesa-vulkan-drivers
+sudo dnf install -y git curl gcc pkgconf-pkg-config libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libxcb-devel fontconfig-devel freetype-devel vulkan-loader mesa-vulkan-drivers
 ```
 
-Then, from the project folder (use `pdfium-linux-arm64.tgz` on ARM):
+Arch, Manjaro, EndeavourOS:
 
 ```sh
-curl -L -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-linux-x64.tgz
+sudo pacman -S --needed --noconfirm git curl base-devel libxkbcommon libxkbcommon-x11 wayland libxcb fontconfig freetype2 vulkan-icd-loader
+```
+
+Then install Rust (any distribution):
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+```
+
+**2. Get Quire and PDFium.** This puts Quire in a `quire` folder in your home
+folder, and picks the right PDFium for x86-64 or ARM.
+
+```sh
+cd ~
+git clone https://github.com/vyeos/quire.git
+cd quire
+arch=$([ "$(uname -m)" = "aarch64" ] && echo arm64 || echo x64)
+curl -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-linux-$arch.tgz"
 mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium
 cp pdfium/lib/libpdfium.so .
+```
+
+**3. Run it.**
+
+```sh
 cargo run --release
 ```
 
-Quire runs on both Wayland and X11. To add it to your app launcher, with its
-icon and "Open with" for PDFs, install it into your home folder:
+**4. Optional: add Quire to your app launcher**, with its icon, a `quire`
+command, and "Open with Quire" for PDFs.
 
 ```sh
 cargo build --release
@@ -108,7 +169,40 @@ install -Dm644 assets/linux/quire.desktop ~/.local/share/applications/quire.desk
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+If the `quire` command isn't found afterwards, log out and back in (some
+distributions only add `~/.local/bin` to `PATH` once it exists).
+
+### Updating
+
+To get the latest version later, on any system:
+
+```sh
+cd ~/quire
+git pull
+cargo run --release
+```
+
+On Linux, if you did step 4, run its block again after `git pull` to update
+the installed copy.
+
+### If something goes wrong
+
+- **`cargo`, `git` or `winget` is not recognised**: close the terminal and
+  open a new one, so it picks up newly installed tools.
+- **"could not find `Cargo.toml`"**: you're not in the Quire folder. Run
+  `cd ~/quire` first.
+- **Quire says PDFium could not be loaded**: the PDFium library isn't in the
+  Quire folder. Redo step 2 from the `cd ~/quire` line. If it still fails, the
+  latest PDFium may be too new for this version of Quire: download an older
+  release from
+  [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases)
+  instead.
+- **macOS blocks `libpdfium.dylib`** (only if you downloaded it with a
+  browser): run `xattr -d com.apple.quarantine ~/quire/libpdfium.dylib`.
+
+Quire looks for PDFium next to its executable, in the folders above it, and in
+the folder it was started from. To keep it somewhere else, set the
+`QUIRE_PDFIUM_DIR` environment variable to that folder.
 
 ## Where settings are kept
 
