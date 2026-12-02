@@ -58,17 +58,48 @@ Copy-Item pdfium\bin\pdfium.dll .
 **3. Run it.**
 
 ```powershell
+cd ~/quire
 cargo run --release
 ```
 
-**4. Optional: add Quire to the Start menu.**
+**4. Install it.** This copies Quire and PDFium into
+`%LOCALAPPDATA%\Programs\Quire` and adds a Start menu entry, so Windows Search
+finds Quire. It adds Quire to the **Open with** menu for PDFs (right-click a
+PDF → Open with). It also puts that folder on your `PATH`, so `quire` and
+`quire file.pdf` work in any terminal you open afterwards. Nothing here needs
+administrator rights.
 
 ```powershell
+cd ~/quire
 cargo build --release
+$dir = "$env:LOCALAPPDATA\Programs\Quire"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Copy-Item target\release\quire.exe, pdfium.dll, pdfium\LICENSE $dir -Force
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Quire.lnk")
-$shortcut.TargetPath = "$HOME\quire\target\release\quire.exe"
+$shortcut.TargetPath = "$dir\quire.exe"
 $shortcut.Save()
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($userPath -split ";") -notcontains $dir) {
+    [Environment]::SetEnvironmentVariable("Path", ((@($userPath -split ";") + $dir | Where-Object { $_ }) -join ";"), "User")
+}
+$exe = "$dir\quire.exe"
+$open = "`"$exe`" `"%1`""
+$classes = "HKCU:\Software\Classes"
+foreach ($key in "Quire.PDF\DefaultIcon", "Quire.PDF\shell\open\command", ".pdf\OpenWithProgids",
+                 "Applications\quire.exe\SupportedTypes", "Applications\quire.exe\shell\open\command") {
+    if (-not (Test-Path "$classes\$key")) { New-Item -Path "$classes\$key" -Force | Out-Null }
+}
+Set-Item "$classes\Quire.PDF" -Value "PDF Document"
+Set-Item "$classes\Quire.PDF\DefaultIcon" -Value "`"$exe`",0"
+Set-Item "$classes\Quire.PDF\shell\open\command" -Value $open
+Set-Item "$classes\Applications\quire.exe\shell\open\command" -Value $open
+New-ItemProperty "$classes\Applications\quire.exe" -Name FriendlyAppName -Value "Quire" -Force | Out-Null
+New-ItemProperty "$classes\Applications\quire.exe\SupportedTypes" -Name ".pdf" -Value "" -Force | Out-Null
+New-ItemProperty "$classes\.pdf\OpenWithProgids" -Name "Quire.PDF" -PropertyType None -Value ([byte[]]@()) -Force | Out-Null
 ```
+
+To make Quire the default for PDFs, right-click any PDF → **Open with** →
+**Choose another app**, pick Quire and tick **Always**.
 
 ### macOS
 
@@ -103,8 +134,65 @@ cp pdfium/lib/libpdfium.dylib .
 **3. Run it.**
 
 ```sh
+cd ~/quire
 cargo run --release
 ```
+
+**4. Install it.** This builds `Quire.app` in your Applications folder (with
+PDFium inside it and the Quire icon), so Spotlight and Launchpad find Quire,
+and adds Quire to the **Open With** menu for PDFs (right-click a PDF in Finder).
+It also links it into `~/.local/bin` and puts that folder on your `PATH`, so
+`quire` and `quire file.pdf` work in any terminal you open afterwards.
+
+```sh
+cd ~/quire
+cargo build --release
+app=~/Applications/Quire.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+cp target/release/quire "$app/Contents/MacOS/quire"
+cp pdfium/lib/libpdfium.dylib "$app/Contents/Frameworks/"
+cp pdfium/LICENSE "$app/Contents/Resources/PDFium-LICENSE"
+iconset=$(mktemp -d)/Quire.iconset && mkdir -p "$iconset"
+for s in 16 32 128 256 512; do
+  sips -z $s $s assets/brand/icon-512.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) assets/brand/icon-512.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/Quire.icns"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Quire</string>
+  <key>CFBundleDisplayName</key><string>Quire</string>
+  <key>CFBundleIdentifier</key><string>io.github.vyeos.quire</string>
+  <key>CFBundleExecutable</key><string>quire</string>
+  <key>CFBundleIconFile</key><string>Quire</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF Document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>
+PLIST
+codesign --force --deep --sign - "$app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+mkdir -p ~/.local/bin
+ln -sf "$app/Contents/MacOS/quire" ~/.local/bin/quire
+grep -qs 'HOME/.local/bin' ~/.zprofile || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+```
+
+To make Quire the default for PDFs, select any PDF in Finder, press ⌘I, choose
+Quire under **Open with**, and click **Change All…**.
 
 ### Linux
 
@@ -154,36 +242,48 @@ cp pdfium/lib/libpdfium.so .
 **3. Run it.**
 
 ```sh
+cd ~/quire
 cargo run --release
 ```
 
-**4. Optional: add Quire to your app launcher**, with its icon, a `quire`
-command, and "Open with Quire" for PDFs.
+**4. Install it.** This copies Quire into `~/.local/bin` and PDFium into
+`~/.local/lib/quire`, and adds a launcher entry with the Quire icon, so your
+app menu and desktop search find Quire. It adds Quire to the **Open With**
+menu for PDFs (right-click a PDF in your file manager). It also
+makes sure `~/.local/bin` is on your `PATH`, so `quire` and `quire file.pdf`
+work in any terminal you open afterwards.
 
 ```sh
+cd ~/quire
 cargo build --release
 install -Dm755 target/release/quire ~/.local/bin/quire
 install -Dm644 pdfium/lib/libpdfium.so ~/.local/lib/quire/libpdfium.so
+install -Dm644 pdfium/LICENSE ~/.local/lib/quire/PDFium-LICENSE
 install -Dm644 assets/brand/logo.svg ~/.local/share/icons/hicolor/scalable/apps/quire.svg
-install -Dm644 assets/linux/quire.desktop ~/.local/share/applications/quire.desktop
+mkdir -p ~/.local/share/applications
+sed "s|^Exec=quire|Exec=$HOME/.local/bin/quire|" assets/linux/quire.desktop > ~/.local/share/applications/quire.desktop
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile ;; esac
 ```
 
-If the `quire` command isn't found afterwards, log out and back in (some
-distributions only add `~/.local/bin` to `PATH` once it exists).
+If Quire doesn't show up in the app menu straight away, log out and back in.
+
+To make Quire the default for PDFs:
+
+```sh
+xdg-mime default quire.desktop application/pdf
+```
 
 ### Updating
 
-To get the latest version later, on any system:
+To get the latest version later, go to the Quire folder and pull the changes:
 
 ```sh
 cd ~/quire
 git pull
-cargo run --release
 ```
 
-On Linux, if you did step 4, run its block again after `git pull` to update
-the installed copy.
+Then run step 4 for your system again. It replaces the installed copy.
 
 ### If something goes wrong
 
@@ -228,7 +328,8 @@ src/
   assets.rs     embedded icons and logo
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
-                used on macOS and Linux)
+                used on macOS and Linux). icon-512.png is the same icon as a
+                PNG, for the macOS app bundle the README builds
 assets/linux/   quire.desktop launcher entry
 ```
 

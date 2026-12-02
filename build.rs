@@ -1,6 +1,6 @@
 //! Turns the logo SVGs into the app icon.
 //!
-//! - Every system: `OUT_DIR/icon-256.png`, which `src/platform.rs` uses as the
+//! - Every system: `OUT_DIR/icon-512.png`, which `src/platform.rs` uses as the
 //!   window icon on Linux (X11) and the Dock icon on macOS.
 //! - Windows: a multi-size `.ico` embedded as icon resource 1, which gpui loads
 //!   for the window, title bar and taskbar. Small sizes use the simplified
@@ -17,10 +17,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let png = render(FULL_LOGO, 256)
+    let png = render(FULL_LOGO, 512)
         .encode_png()
         .expect("encode the icon PNG");
-    fs::write(out_dir.join("icon-256.png"), png).expect("write the icon PNG");
+    fs::write(out_dir.join("icon-512.png"), png).expect("write the icon PNG");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_windows_icon(&out_dir);
