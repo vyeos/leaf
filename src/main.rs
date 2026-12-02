@@ -29,7 +29,7 @@ fn main() {
                 }),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(1280.0), px(860.0)),
+                    size(px(1200.0), px(720.0)),
                     cx,
                 ))),
                 window_min_size: Some(size(px(640.0), px(420.0))),
