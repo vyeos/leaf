@@ -5,7 +5,10 @@ use super::{
     theme::{color, radius, space},
     widgets::{caption, icon_button, key_chip},
 };
-use crate::viewer::{Overlay, PdfViewer, keyboard::SHORTCUTS};
+use crate::viewer::{
+    Overlay, PdfViewer,
+    keyboard::{SHORTCUTS, keys},
+};
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -81,7 +84,7 @@ impl PdfViewer {
                                     .large()
                                     .icon(Icon::new(IconName::FolderOpen))
                                     .label("Open PDF…")
-                                    .tooltip("Ctrl+O")
+                                    .tooltip(keys("Ctrl+O"))
                                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                             ),
                     )
@@ -244,7 +247,7 @@ fn modal(title: &str, body: AnyElement, cx: &mut Context<PdfViewer>) -> impl Int
 }
 
 fn shortcuts_body() -> impl IntoElement {
-    div().flex().flex_col().gap(px(space::SM)).children(SHORTCUTS.iter().map(|(keys, action)| {
+    div().flex().flex_col().gap(px(space::SM)).children(SHORTCUTS.iter().map(|(combo, action)| {
         div()
             .flex()
             .items_center()
@@ -255,7 +258,7 @@ fn shortcuts_body() -> impl IntoElement {
                 div()
                     .flex()
                     .gap(px(space::XS))
-                    .children(keys.split(" / ").map(key_chip)),
+                    .children(keys(combo).split(" / ").map(key_chip)),
             )
     }))
 }

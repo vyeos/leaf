@@ -29,6 +29,22 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Esc", "Close / clear selection"),
 ];
 
+/// Shortcut text as it should read on this system. Labels are written the
+/// Windows/Linux way; on macOS Ctrl becomes ⌘, and keys a Mac keyboard lacks
+/// get the Mac equivalent that `on_key_down` also accepts.
+pub fn keys(label: &str) -> String {
+    if !cfg!(target_os = "macos") {
+        return label.to_string();
+    }
+    label
+        .replace("Ctrl+wheel", "⌘ + scroll")
+        .replace("Home / End", "⌘↑ / ⌘↓")
+        .replace("Ctrl+", "⌘")
+        .replace("Shift+", "⇧")
+        .replace("F11", "⌃⌘F")
+        .replace("Enter", "Return")
+}
+
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
@@ -61,8 +77,24 @@ impl PdfViewer {
             return;
         }
 
+        // Full screen on macOS is Ctrl+Cmd+F (F11 works everywhere).
+        if mods.control && mods.platform && key == "f" {
+            window.toggle_fullscreen();
+            cx.stop_propagation();
+            return;
+        }
+
         if ctrl {
             let handled = match key {
+                // Cmd+↑ / Cmd+↓: first / last page (Mac keyboards lack Home/End).
+                "up" if !typing && self.has_document() => {
+                    self.jump_to_page(0, window, cx);
+                    true
+                }
+                "down" if !typing && self.has_document() => {
+                    self.jump_to_page(self.page_count().saturating_sub(1), window, cx);
+                    true
+                }
                 "o" => {
                     self.open_dialog(window, cx);
                     true

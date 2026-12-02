@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Quire
+GenericName=PDF Reader
+Comment=A calm, fast PDF reader
+Exec=quire %f
+Icon=quire
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=quire

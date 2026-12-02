@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     pdf::PageTone,
-    viewer::{Overlay, PdfViewer, ViewMode, ZoomMode, zoom::ZOOM_PRESETS},
+    viewer::{Overlay, PdfViewer, ViewMode, ZoomMode, keyboard::keys, zoom::ZOOM_PRESETS},
 };
 use gpui_kit::{
     assets::IconName,
@@ -69,7 +69,7 @@ impl PdfViewer {
             .items_center()
             .gap(px(space::SM))
             .child(
-                icon_button("toggle-sidebar", IconName::PanelLeft, "Sidebar (Ctrl+B)")
+                icon_button("toggle-sidebar", IconName::PanelLeft, keys("Sidebar (Ctrl+B)"))
                     .selected(self.sidebar_open)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
@@ -78,7 +78,7 @@ impl PdfViewer {
                     .primary()
                     .icon(Icon::new(IconName::FolderOpen))
                     .label("Open")
-                    .tooltip("Open a PDF (Ctrl+O)")
+                    .tooltip(keys("Open a PDF (Ctrl+O)"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
             )
             .child(
@@ -149,7 +149,7 @@ impl PdfViewer {
             .items_center()
             .gap(px(2.0))
             .child(
-                icon_button("zoom-out", IconName::ZoomOut, "Zoom out (Ctrl+−)")
+                icon_button("zoom-out", IconName::ZoomOut, keys("Zoom out (Ctrl+−)"))
                     .disabled(!has_doc)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_step(-1, cx))),
             )
@@ -178,10 +178,10 @@ impl PdfViewer {
                                 })
                         };
                         let mut menu = menu
-                            .item(item("Fit width    Ctrl+1", ZoomMode::FitWidth, mode == ZoomMode::FitWidth))
-                            .item(item("Fit page    Ctrl+2", ZoomMode::FitPage, mode == ZoomMode::FitPage))
+                            .item(item(&keys("Fit width    Ctrl+1"), ZoomMode::FitWidth, mode == ZoomMode::FitWidth))
+                            .item(item(&keys("Fit page    Ctrl+2"), ZoomMode::FitPage, mode == ZoomMode::FitPage))
                             .item(item(
-                                "Actual size    Ctrl+0",
+                                &keys("Actual size    Ctrl+0"),
                                 ZoomMode::Custom(1.0),
                                 mode == ZoomMode::Custom(1.0),
                             ))
@@ -198,7 +198,7 @@ impl PdfViewer {
                     }),
             )
             .child(
-                icon_button("zoom-in", IconName::ZoomIn, "Zoom in (Ctrl+=)")
+                icon_button("zoom-in", IconName::ZoomIn, keys("Zoom in (Ctrl+=)"))
                     .disabled(!has_doc)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_step(1, cx))),
             )
@@ -272,7 +272,7 @@ impl PdfViewer {
             .items_center()
             .gap(px(2.0))
             .child(
-                icon_button("find", IconName::Search, "Find (Ctrl+F)")
+                icon_button("find", IconName::Search, keys("Find (Ctrl+F)"))
                     .selected(self.search_open)
                     .disabled(!has_doc)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -288,9 +288,9 @@ impl PdfViewer {
                     "copy",
                     IconName::Copy,
                     if has_selection {
-                        "Copy selected text (Ctrl+C)"
+                        keys("Copy selected text (Ctrl+C)")
                     } else {
-                        "Copy selected text (Ctrl+C) — select text on the page first"
+                        keys("Copy selected text (Ctrl+C) — select text on the page first")
                     },
                 )
                 .disabled(!has_selection)
@@ -322,7 +322,7 @@ impl PdfViewer {
                             v.show_properties(cx)
                         }))
                         .separator()
-                        .item(action("Full screen    F11", IconName::Maximize, true, |_, w, _| {
+                        .item(action(&keys("Full screen    F11"), IconName::Maximize, true, |_, w, _| {
                             w.toggle_fullscreen()
                         }))
                         .item(action("Keyboard shortcuts    F1", IconName::Keyboard, true, |v, _, cx| {

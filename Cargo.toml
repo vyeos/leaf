@@ -16,3 +16,9 @@ anyhow = "1"
 resvg = "0.49"
 ico = "0.6"
 embed-resource = "3"
+
+# Sets the Dock icon when Quire runs as a plain binary (see src/platform.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }

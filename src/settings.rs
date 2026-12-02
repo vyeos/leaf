@@ -1,8 +1,8 @@
 //! Remembered state between runs: recent files, the last open document,
 //! per-document page and zoom, sidebar layout and reading preferences.
 //!
-//! Stored as a small line-based text file in `%APPDATA%\Quire\state.txt`
-//! (or `~/.config/Quire/state.txt` elsewhere), so no extra dependencies are
+//! Stored as a small line-based text file, `state.txt`, in the per-user
+//! settings folder (see [`Settings::config_dir`]), so no extra dependencies are
 //! needed and the file stays human-readable. State saved under the old
 //! `rust-pdf` folder is picked up once and then saved in the new place.
 
@@ -72,19 +72,36 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The per-user settings folder for this system:
+    ///
+    /// - Windows: `%APPDATA%\Quire`
+    /// - macOS: `~/Library/Application Support/Quire`
+    /// - Linux and others: `$XDG_CONFIG_HOME/quire`, or `~/.config/quire`
     fn config_dir() -> Option<PathBuf> {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        let home = || std::env::var_os("HOME").map(PathBuf::from);
+        if cfg!(target_os = "windows") {
+            std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Quire"))
+        } else if cfg!(target_os = "macos") {
+            home().map(|h| h.join("Library/Application Support/Quire"))
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|d| d.is_absolute())
+                .or_else(|| home().map(|h| h.join(".config")))
+                .map(|d| d.join("quire"))
+        }
     }
 
     fn file_path() -> Option<PathBuf> {
-        Some(Self::config_dir()?.join("Quire").join("state.txt"))
+        Some(Self::config_dir()?.join("state.txt"))
     }
 
     /// Where builds from before the rename to Quire kept their state.
     fn legacy_file_path() -> Option<PathBuf> {
-        Some(Self::config_dir()?.join("rust-pdf").join("state.txt"))
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(base.join("rust-pdf").join("state.txt"))
     }
 
     pub fn load() -> Self {

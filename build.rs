@@ -1,8 +1,10 @@
-//! Turns the logo SVGs into a Windows icon and embeds it in the executable.
+//! Turns the logo SVGs into the app icon.
 //!
-//! gpui loads icon resource #1 for the window, title bar and taskbar, so the
-//! `.ico` is compiled in as resource 1. Small sizes use the simplified mark,
-//! which stays legible at 16–32 px.
+//! - Every system: `OUT_DIR/icon-256.png`, which `src/platform.rs` uses as the
+//!   window icon on Linux (X11) and the Dock icon on macOS.
+//! - Windows: a multi-size `.ico` embedded as icon resource 1, which gpui loads
+//!   for the window, title bar and taskbar. Small sizes use the simplified
+//!   mark, which stays legible at 16–32 px.
 
 use std::{env, fs, path::PathBuf};
 
@@ -14,11 +16,18 @@ fn main() {
     println!("cargo:rerun-if-changed={SMALL_LOGO}");
     println!("cargo:rerun-if-changed=build.rs");
 
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
-
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let png = render(FULL_LOGO, 256)
+        .encode_png()
+        .expect("encode the icon PNG");
+    fs::write(out_dir.join("icon-256.png"), png).expect("write the icon PNG");
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_windows_icon(&out_dir);
+    }
+}
+
+fn embed_windows_icon(out_dir: &std::path::Path) {
     let ico_path = out_dir.join("quire.ico");
 
     let mut icon = ico::IconDir::new(ico::ResourceType::Icon);
@@ -48,8 +57,8 @@ fn main() {
         .expect("embed the app icon");
 }
 
-/// Renders an SVG to straight (non-premultiplied) RGBA at `size`×`size`.
-fn rasterize(path: &str, size: u32) -> Vec<u8> {
+/// Renders an SVG at `size`×`size` (premultiplied alpha).
+fn render(path: &str, size: u32) -> resvg::tiny_skia::Pixmap {
     use resvg::{tiny_skia, usvg};
 
     let data = fs::read(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
@@ -63,6 +72,11 @@ fn rasterize(path: &str, size: u32) -> Vec<u8> {
         &mut pixmap.as_mut(),
     );
     pixmap
+}
+
+/// Renders an SVG to straight (non-premultiplied) RGBA at `size`×`size`.
+fn rasterize(path: &str, size: u32) -> Vec<u8> {
+    render(path, size)
         .pixels()
         .iter()
         .flat_map(|p| {
