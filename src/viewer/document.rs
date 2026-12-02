@@ -1,0 +1,261 @@
+//! Opening documents (including password-protected ones), the reading tone,
+//! view mode, save-a-copy and document properties.
+
+use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode};
+use crate::{
+    pdf::{
+        OpenError, PageTone, collect_page_sizes, document_properties, load_outline, open_document,
+    },
+    settings::SavedZoom,
+};
+use gpui_kit::{
+    component::{input::InputEvent, notification::NotificationType},
+    *,
+};
+use std::path::PathBuf;
+
+impl PdfViewer {
+    pub(crate) fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut dialog = rfd::FileDialog::new().add_filter("PDF documents", &["pdf"]);
+        if let Some(dir) = self.doc.as_ref().and_then(|d| d.path.parent()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(path) = dialog.pick_file() {
+            self.open_path(path, None, window, cx);
+        }
+    }
+
+    /// Opens a file, asking for a password if needed. Errors become toasts.
+    pub(crate) fn open_path(
+        &mut self,
+        path: PathBuf,
+        password: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let handle = match open_document(&path, password.as_deref()) {
+            Ok(handle) => handle,
+            Err(err @ (OpenError::NeedsPassword | OpenError::WrongPassword)) => {
+                let error = matches!(err, OpenError::WrongPassword).then(|| err.message());
+                self.overlay = Some(Overlay::Password { path, error });
+                self.password_input
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+                self.password_input.focus_handle(cx).focus(window, cx);
+                cx.notify();
+                return;
+            }
+            Err(err) => {
+                if matches!(err, OpenError::NotFound) {
+                    self.settings.recent.retain(|p| p != &path);
+                    if self.settings.last_file.as_ref() == Some(&path) {
+                        self.settings.last_file = None;
+                    }
+                    self.save_soon(cx);
+                }
+                self.toast(NotificationType::Error, err.message(), window, cx);
+                cx.notify();
+                return;
+            }
+        };
+
+        let page_sizes = collect_page_sizes(&handle);
+        if page_sizes.is_empty() {
+            self.toast(NotificationType::Error, "This PDF has no pages.", window, cx);
+            return;
+        }
+        let outline = load_outline(&handle);
+        let max_width_pts = page_sizes.iter().map(|s| s.width_pts).fold(1.0, f32::max);
+        let max_height_pts = page_sizes.iter().map(|s| s.height_pts).fold(1.0, f32::max);
+        let landscape = page_sizes[0].width_pts > page_sizes[0].height_pts;
+
+        // Save where we were in the previous document before switching.
+        self.remember_doc_state();
+
+        self.doc = Some(OpenDocument {
+            path: path.clone(),
+            password: password.clone(),
+            handle,
+            page_sizes,
+            max_width_pts,
+            max_height_pts,
+            outline,
+        });
+        self.overlay = None;
+        self.render_generation += 1;
+        self.worker
+            .set_document(self.render_generation, path.clone(), password, self.tone);
+        self.clear_image_caches(cx);
+        self.page_chars_cache.clear();
+        self.selection = None;
+        self.is_selecting = false;
+        self.search_matches.clear();
+        self.matches_per_page.clear();
+        self.active_match = None;
+
+        // Restore page and zoom, or pick a sensible default: slides fit the
+        // whole page, portrait documents fit the width.
+        let saved = self.settings.docs.get(&path).copied();
+        self.current_page = saved.map_or(0, |s| s.page).min(self.page_count() - 1);
+        self.zoom_mode = match saved.map(|s| s.zoom) {
+            Some(SavedZoom::FitWidth) => ZoomMode::FitWidth,
+            Some(SavedZoom::FitPage) => ZoomMode::FitPage,
+            Some(SavedZoom::Percent(z)) => ZoomMode::Custom(z),
+            None if landscape => ZoomMode::FitPage,
+            None => ZoomMode::FitWidth,
+        };
+        if let ZoomMode::Custom(z) = self.zoom_mode {
+            self.zoom = z;
+        }
+        self.pending_jump = Some(self.current_page);
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        self.thumb_scroll_handle.set_offset(point(px(0.0), px(0.0)));
+
+        if !self.search_query.trim().is_empty() {
+            self.run_search();
+        }
+
+        let name = self.doc.as_ref().map(|d| d.file_name()).unwrap_or_default();
+        window.set_window_title(&format!("{name} — Rust PDF"));
+        self.settings.remember_recent(&path);
+        self.sync_page_input(window, cx);
+        self.save_soon(cx);
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn submit_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Overlay::Password { path, .. }) = self.overlay.clone() else {
+            return;
+        };
+        let password = self.password_input.read(cx).value().to_string();
+        self.open_path(path, Some(password), window, cx);
+    }
+
+    pub(crate) fn on_password_input_event(
+        &mut self,
+        _: &Entity<gpui_kit::component::input::InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, InputEvent::PressEnter { .. }) {
+            self.submit_password(window, cx);
+        }
+    }
+
+    pub(crate) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.overlay = None;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_tone(&mut self, tone: PageTone, cx: &mut Context<Self>) {
+        if self.tone == tone {
+            return;
+        }
+        self.tone = tone;
+        if let Some(doc) = &self.doc {
+            self.render_generation += 1;
+            self.worker.set_document(
+                self.render_generation,
+                doc.path.clone(),
+                doc.password.clone(),
+                tone,
+            );
+            self.clear_image_caches(cx);
+        }
+        self.settings.tone = tone.key().into();
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_view_mode(
+        &mut self,
+        mode: ViewMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.view_mode == mode {
+            return;
+        }
+        self.view_mode = mode;
+        self.settings.view_mode = mode.key().into();
+        self.pending_jump = Some(self.current_page);
+        self.sync_page_input(window, cx);
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = &self.doc else {
+            return;
+        };
+        let source = doc.path.clone();
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("PDF documents", &["pdf"])
+            .set_file_name(doc.file_name());
+        if let Some(dir) = source.parent() {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(target) = dialog.save_file() else {
+            return;
+        };
+        if target == source {
+            return;
+        }
+        match std::fs::copy(&source, &target) {
+            Ok(_) => self.toast(
+                NotificationType::Success,
+                format!("Saved a copy to {}", target.display()),
+                window,
+                cx,
+            ),
+            Err(err) => self.toast(
+                NotificationType::Error,
+                format!("Could not save the copy: {err}"),
+                window,
+                cx,
+            ),
+        }
+    }
+
+    pub(crate) fn show_properties(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = &self.doc else {
+            return;
+        };
+        let mut rows: Vec<(&'static str, String)> = Vec::new();
+        rows.push(("File", doc.file_name()));
+        rows.push(("Location", doc.path.parent().map(|p| p.display().to_string()).unwrap_or_default()));
+        if let Ok(meta) = std::fs::metadata(&doc.path) {
+            rows.push(("File size", format_bytes(meta.len())));
+        }
+        rows.push(("Pages", doc.page_count().to_string()));
+        let first = doc.page_sizes[0];
+        rows.push((
+            "Page size",
+            format!(
+                "{:.0} × {:.0} mm",
+                first.width_pts / 72.0 * 25.4,
+                first.height_pts / 72.0 * 25.4
+            ),
+        ));
+        rows.extend(document_properties(&doc.handle));
+        if doc.password.is_some() {
+            rows.push(("Security", "Password protected".into()));
+        }
+        self.overlay = Some(Overlay::Properties(rows));
+        cx.notify();
+    }
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b >= KB * KB {
+        format!("{:.1} MB", b / KB / KB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
