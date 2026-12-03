@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs (or updates) Quire for the current user on Linux, from the latest
-# GitHub release.
+# Installs (or updates) Quire for the current user on Linux or macOS, from the
+# latest GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh
 #
@@ -8,20 +8,21 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh -s -- --uninstall
 #
-# Puts Quire in ~/.local/bin and PDFium in ~/.local/lib/quire, adds a launcher
-# entry with the Quire icon (which also adds Quire to "Open With" for PDFs) and
-# makes sure ~/.local/bin is on your PATH. Nothing here needs sudo.
+# Linux: puts Quire in ~/.local/bin and PDFium in ~/.local/lib/quire, and adds
+# a launcher entry with the Quire icon (which also adds Quire to "Open With"
+# for PDFs).
+# macOS: puts Quire.app (with PDFium inside) in ~/Applications, registers it
+# for "Open With" on PDFs and links it into ~/.local/bin.
+# Both make sure ~/.local/bin is on your PATH. Nothing here needs sudo.
 #
-# Pass --archive FILE to install from a downloaded quire-linux-x64.tar.gz.
+# Pass --archive FILE to install from a downloaded release archive
+# (quire-linux-x64.tar.gz or quire-macos.zip).
 
 set -eu
 
 repo="vyeos/quire"
+building="https://github.com/$repo/blob/main/BUILDING.md"
 bin="$HOME/.local/bin/quire"
-lib="$HOME/.local/lib/quire"
-data="${XDG_DATA_HOME:-$HOME/.local/share}"
-desktop="$data/applications/quire.desktop"
-icon="$data/icons/hicolor/scalable/apps/quire.svg"
 
 archive=""
 uninstall=0
@@ -34,48 +35,93 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+case "$(uname -s)" in
+  Linux)
+    case "$(uname -m)" in
+      x86_64 | amd64) ;;
+      *) echo "Quire's Linux download is for x86-64 only. On this machine, build it from source: $building" >&2; exit 1 ;;
+    esac
+    os=linux
+    asset=quire-linux-x64.tar.gz
+    lib="$HOME/.local/lib/quire"
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    desktop="$data/applications/quire.desktop"
+    icon="$data/icons/hicolor/scalable/apps/quire.svg"
+    settings="${XDG_CONFIG_HOME:-$HOME/.config}/quire"
+    profile="$HOME/.profile"
+    ;;
+  Darwin)
+    os=macos
+    asset=quire-macos.zip
+    app="$HOME/Applications/Quire.app"
+    lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    settings="$HOME/Library/Application Support/Quire"
+    profile="$HOME/.zprofile"
+    ;;
+  *)
+    echo "This script installs Quire on Linux and macOS. On Windows, use install.ps1 (see the README)." >&2
+    exit 1
+    ;;
+esac
+
 if [ "$uninstall" = 1 ]; then
-  rm -rf "$bin" "$lib" "$desktop" "$icon"
-  update-desktop-database "$data/applications" 2>/dev/null || true
-  echo "Quire is uninstalled. Your settings are still in ${XDG_CONFIG_HOME:-$HOME/.config}/quire; delete that folder to remove them too."
+  rm -f "$bin"
+  if [ "$os" = linux ]; then
+    rm -rf "$lib" "$desktop" "$icon"
+    update-desktop-database "$data/applications" 2>/dev/null || true
+  else
+    pkill -x quire 2>/dev/null || true
+    [ -d "$app" ] && "$lsregister" -u "$app" 2>/dev/null || true
+    rm -rf "$app"
+  fi
+  echo "Quire is uninstalled. Your settings are still in $settings; delete that folder to remove them too."
   exit 0
 fi
-
-if [ "$(uname -s)" != "Linux" ]; then
-  echo "This script installs Quire on Linux. On macOS, build it from source: https://github.com/$repo/blob/main/BUILDING.md" >&2
-  exit 1
-fi
-case "$(uname -m)" in
-  x86_64 | amd64) ;;
-  *) echo "Quire's Linux download is for x86-64 only. On this machine, build it from source: https://github.com/$repo/blob/main/BUILDING.md" >&2; exit 1 ;;
-esac
 
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 
 if [ -z "$archive" ]; then
-  archive="$temp/quire-linux-x64.tar.gz"
+  archive="$temp/$asset"
   echo "Downloading Quire..."
-  curl -fsSL -o "$archive" "https://github.com/$repo/releases/latest/download/quire-linux-x64.tar.gz"
+  curl -fsSL -o "$archive" "https://github.com/$repo/releases/latest/download/$asset"
 fi
-tar -xzf "$archive" -C "$temp"
-src="$temp/quire"
 
-install -Dm755 "$src/quire" "$bin"
-install -Dm644 "$src/libpdfium.so" "$lib/libpdfium.so"
-install -Dm644 "$src/PDFium-LICENSE" "$lib/PDFium-LICENSE"
-install -Dm644 "$src/quire.svg" "$icon"
-mkdir -p "$(dirname "$desktop")"
-sed "s|^Exec=quire|Exec=$bin|" "$src/quire.desktop" > "$desktop"
-update-desktop-database "$data/applications" 2>/dev/null || true
+mkdir -p "$(dirname "$bin")"
+if [ "$os" = linux ]; then
+  tar -xzf "$archive" -C "$temp"
+  src="$temp/quire"
+  install -Dm755 "$src/quire" "$bin"
+  install -Dm644 "$src/libpdfium.so" "$lib/libpdfium.so"
+  install -Dm644 "$src/PDFium-LICENSE" "$lib/PDFium-LICENSE"
+  install -Dm644 "$src/quire.svg" "$icon"
+  mkdir -p "$(dirname "$desktop")"
+  sed "s|^Exec=quire|Exec=$bin|" "$src/quire.desktop" > "$desktop"
+  update-desktop-database "$data/applications" 2>/dev/null || true
+  where="your app menu"
+  default="xdg-mime default quire.desktop application/pdf"
+else
+  ditto -x -k "$archive" "$temp"
+  pkill -x quire 2>/dev/null || true
+  mkdir -p "$(dirname "$app")"
+  rm -rf "$app"
+  ditto "$temp/Quire.app" "$app"
+  # A browser download carries a quarantine flag that makes Gatekeeper refuse
+  # the unsigned app; curl doesn't set it, but --archive may be such a file.
+  xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+  "$lsregister" -f "$app"
+  ln -sf "$app/Contents/MacOS/quire" "$bin"
+  where="Spotlight, Launchpad or ~/Applications"
+  default="select a PDF in Finder, press Cmd+I, choose Quire under Open with, click Change All"
+fi
 
 echo
-echo "Quire is installed. Open it from your app menu, or run 'quire' in a terminal."
+echo "Quire is installed. Open it from $where, or run 'quire' in a terminal."
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *)
-    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
-    echo "Added ~/.local/bin to your PATH in ~/.profile; log out and back in for 'quire' to work in a terminal."
+    grep -qs 'HOME/.local/bin' "$profile" || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$profile"
+    echo "Added ~/.local/bin to your PATH in $profile; open a new terminal (on Linux, log out and back in) for 'quire' to work there."
     ;;
 esac
-echo "To make it the default for PDFs: xdg-mime default quire.desktop application/pdf"
+echo "To make it the default for PDFs: $default"

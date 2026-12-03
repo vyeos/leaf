@@ -1,8 +1,8 @@
 # Building Quire from source
 
-On Windows and Linux (x64) you don't need this: the
-[README](README.md#install) installs a ready-made build. Build from source on
-macOS, on ARM Windows or Linux, or to work on Quire itself.
+To just use Quire you don't need this: the [README](README.md#install)
+installs a ready-made build on Windows (x64), Linux (x86-64) and macOS. Build
+from source to work on Quire, or on ARM Windows or Linux.
 
 The first build takes a few minutes while Rust compiles everything; later
 builds take seconds.
@@ -49,60 +49,18 @@ cargo run --release
 ```
 
 **4. Install it.** This builds `Quire.app` in your Applications folder (with
-PDFium inside it and the Quire icon), so Spotlight and Launchpad find Quire,
-and adds Quire to the **Open With** menu for PDFs (right-click a PDF in Finder).
-It also links it into `~/.local/bin` and puts that folder on your `PATH`, so
-`quire` and `quire file.pdf` work in any terminal you open afterwards.
+PDFium inside it and the Quire icon) and installs it the same way the release
+installer does: Spotlight and Launchpad find Quire, it is in the **Open With**
+menu for PDFs, and `quire` works in any new terminal.
 
 ```sh
 cd ~/quire
 cargo build --release
-app=~/Applications/Quire.app
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
-cp target/release/quire "$app/Contents/MacOS/quire"
-cp pdfium/lib/libpdfium.dylib "$app/Contents/Frameworks/"
-cp pdfium/LICENSE "$app/Contents/Resources/PDFium-LICENSE"
-iconset=$(mktemp -d)/Quire.iconset && mkdir -p "$iconset"
-for s in 16 32 128 256 512; do
-  sips -z $s $s assets/brand/icon-512.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s*2)) $((s*2)) assets/brand/icon-512.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/Quire.icns"
-cat > "$app/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>Quire</string>
-  <key>CFBundleDisplayName</key><string>Quire</string>
-  <key>CFBundleIdentifier</key><string>io.github.vyeos.quire</string>
-  <key>CFBundleExecutable</key><string>quire</string>
-  <key>CFBundleIconFile</key><string>Quire</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>CFBundleDocumentTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeName</key><string>PDF Document</string>
-      <key>CFBundleTypeRole</key><string>Viewer</string>
-      <key>LSHandlerRank</key><string>Alternate</string>
-      <key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
-    </dict>
-  </array>
-</dict>
-</plist>
-PLIST
-codesign --force --deep --sign - "$app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
-mkdir -p ~/.local/bin
-ln -sf "$app/Contents/MacOS/quire" ~/.local/bin/quire
-grep -qs 'HOME/.local/bin' ~/.zprofile || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+mkdir -p dist
+sh scripts/macos-bundle.sh target/release/quire pdfium dist/Quire.app
+ditto -c -k --keepParent dist/Quire.app dist/quire-macos.zip
+sh scripts/install.sh --archive dist/quire-macos.zip
 ```
-
-To make Quire the default for PDFs, select any PDF in Finder, press ⌘I, choose
-Quire under **Open with**, and click **Change All…**.
 
 **Updating.** Pull the changes, then run step 4 again. It replaces the
 installed copy.
@@ -224,7 +182,7 @@ the folder it was started from. To keep it somewhere else, set the
 
 ## Publishing a release
 
-Pushing a version tag builds the Windows and Linux archives on GitHub Actions
+Pushing a version tag builds the Windows, Linux and macOS archives on GitHub Actions
 (`.github/workflows/release.yml`) and publishes them as a release, which the
 install scripts download:
 

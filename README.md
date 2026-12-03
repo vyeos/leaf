@@ -40,22 +40,25 @@ as the accent.
 irm https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.ps1 | iex
 ```
 
-**Linux** (x86-64): open a terminal and run
+**macOS** (Apple Silicon or Intel) and **Linux** (x86-64): open a terminal and run
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh
 ```
 
 This downloads the latest release and installs it for your user only, with no
-admin rights needed. Quire then shows up in the Start menu or app menu and in
-**Open with** for PDFs, and `quire file.pdf` works in a new terminal. To
-update, run the same command again.
+admin rights needed. Quire then shows up in the Start menu, Spotlight or your
+app menu, and in **Open with** for PDFs, and `quire file.pdf` works in a new
+terminal. To update, run the same command again.
 
 You can also download the archive from
-[Releases](https://github.com/vyeos/quire/releases) and run `quire` straight
-from the extracted folder.
+[Releases](https://github.com/vyeos/quire/releases) and run Quire straight
+from it. The macOS app isn't notarized by Apple, so if you download it with a
+browser, macOS refuses to open it at first: right-click Quire.app, choose
+**Open**, then **Open** again (on recent macOS: System Settings → Privacy &
+Security → **Open Anyway**). The install command above avoids this.
 
-**macOS**, and ARM machines: [build from source](BUILDING.md).
+On ARM Windows or Linux, [build from source](BUILDING.md).
 
 To uninstall:
 
@@ -93,11 +96,12 @@ src/
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
                 used on macOS and Linux). icon-512.png is the same icon as a
-                PNG, for the macOS app bundle BUILDING.md builds
+                PNG, for the macOS app bundle
 assets/linux/   quire.desktop launcher entry
 docs/           screenshots used in this README
-scripts/        install.ps1 and install.sh, which install a release
-.github/        release.yml, which builds the Windows and Linux releases
+scripts/        install.ps1 and install.sh, which install a release;
+                macos-bundle.sh, which builds Quire.app
+.github/        release.yml, which builds the Windows, Linux and macOS releases
 ```
 
 To build Quire yourself, or to publish a release, see [BUILDING.md](BUILDING.md).

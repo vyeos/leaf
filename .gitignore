@@ -6,3 +6,6 @@ libpdfium.so
 libpdfium.dylib
 /pdfium/
 pdfium.tgz
+
+# Local release archives (see BUILDING.md)
+/dist/

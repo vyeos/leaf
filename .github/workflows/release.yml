@@ -1,10 +1,11 @@
-# Builds Quire for Windows and Linux and publishes the archives as a GitHub
-# release. Runs when a version tag is pushed (git tag v0.1.0 && git push origin v0.1.0),
+# Builds Quire for Windows, Linux and macOS and publishes the archives as a
+# GitHub release. Runs when a version tag is pushed (git tag v0.1.0 && git push origin v0.1.0),
 # or by hand from the Actions tab, which only builds and keeps the archives as
 # workflow artifacts.
 #
 # Each archive holds the program, the PDFium library it loads and PDFium's
-# license. scripts/install.ps1 and scripts/install.sh download these by name,
+# license (on macOS, inside Quire.app, a universal build for Apple Silicon and
+# Intel). scripts/install.ps1 and scripts/install.sh download these by name,
 # so keep the names in step with them.
 
 name: Release
@@ -34,6 +35,10 @@ jobs:
           - os: ubuntu-22.04 # older glibc, so the binary runs on more distributions
             archive: quire-linux-x64.tar.gz
             pdfium: pdfium-linux-x64.tgz
+          - os: macos-latest
+            archive: quire-macos.zip
+            pdfium: pdfium-mac-univ.tgz
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,10 +51,22 @@ jobs:
             libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
+        if: runner.os != 'macOS'
         run: cargo build --release --locked
+
+      - name: Build (macOS, Apple Silicon and Intel)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir -p target/release
+          lipo -create -output target/release/quire \
+            target/aarch64-apple-darwin/release/quire target/x86_64-apple-darwin/release/quire
 
       - name: Download PDFium
         shell: bash
@@ -76,6 +93,13 @@ jobs:
           install -m644 assets/linux/quire.desktop quire/quire.desktop
           install -m644 assets/brand/logo.svg quire/quire.svg
           tar -czf ${{ matrix.archive }} quire
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sh scripts/macos-bundle.sh target/release/quire pdfium Quire.app
+          lipo -info Quire.app/Contents/MacOS/quire
+          ditto -c -k --keepParent Quire.app ${{ matrix.archive }}
 
       - uses: actions/upload-artifact@v4
         with:
