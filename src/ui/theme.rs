@@ -41,8 +41,19 @@ pub mod color {
     pub const SELECTION: u32 = 0x3D8BFD59;
     pub const MATCH: u32 = 0xFFD54A59;
     pub const MATCH_ACTIVE: u32 = 0xFF8A00A6;
-    pub const SCRIM: u32 = 0x000000A0;
+    /// Outline of the current search hit on the page.
+    pub const MATCH_ACTIVE_EDGE: u32 = ACCENT_PRESSED;
+    /// Behind modals. Tinted to the chrome hue rather than pure black.
+    pub const SCRIM: u32 = 0x0E0E10B8;
     pub const DROP_TINT: u32 = 0xE5A34B1F;
+    /// Page-number pill on thumbnails that aren't the current page.
+    pub const PILL: u32 = 0x1B1B1ED9;
+    /// Shadow colour for pages and floating panels (chrome hue, not black).
+    pub const SHADOW: u32 = 0x0E0E10;
+
+    /// Skeleton bars on a page that hasn't rendered yet, per paper tone.
+    pub const SKELETON_ON_LIGHT: u32 = 0x1B1B1E14;
+    pub const SKELETON_ON_DARK: u32 = 0xEDEDF014;
 }
 
 /// 4px spacing scale.
@@ -54,10 +65,11 @@ pub mod space {
     pub const XXL: f32 = 32.0;
 }
 
+/// Tight, near-square corners: controls read as tools, not bubbles.
 pub mod radius {
-    pub const SM: f32 = 4.0;
-    pub const MD: f32 = 6.0;
-    pub const LG: f32 = 10.0;
+    pub const SM: f32 = 2.0;
+    pub const MD: f32 = 3.0;
+    pub const LG: f32 = 4.0;
 }
 
 pub mod size {
@@ -76,6 +88,32 @@ pub fn hsla(color: u32) -> Hsla {
 
 pub fn hsla_a(color: u32) -> Hsla {
     rgba(color).into()
+}
+
+/// A soft, wide shadow tinted to the chrome, for anything that floats.
+pub fn float_shadow() -> Vec<gpui_kit::BoxShadow> {
+    use gpui_kit::{BoxShadow, point, px};
+    let tint = |alpha: f32| {
+        let mut c = hsla(color::SHADOW);
+        c.a = alpha;
+        c
+    };
+    vec![
+        BoxShadow {
+            color: tint(0.55),
+            offset: point(px(0.0), px(16.0)),
+            blur_radius: px(40.0),
+            spread_radius: px(-12.0),
+            inset: false,
+        },
+        BoxShadow {
+            color: tint(0.4),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(6.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+    ]
 }
 
 /// Switches the component library to dark mode and aligns its palette with
@@ -106,6 +144,10 @@ pub fn apply(cx: &mut App) {
         theme.button_primary_hover = hsla(color::ACCENT_HOVER);
         theme.button_primary_active = hsla(color::ACCENT_PRESSED);
         theme.button_primary_foreground = hsla(color::ON_ACCENT);
+
+        // Library controls (buttons, inputs, menus, tooltips) follow our radii.
+        theme.radius = gpui_kit::px(radius::MD);
+        theme.radius_lg = gpui_kit::px(radius::LG);
 
         theme.ring = hsla(color::ACCENT);
         theme.caret = hsla(color::ACCENT);

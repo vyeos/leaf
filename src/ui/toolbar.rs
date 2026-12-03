@@ -1,6 +1,9 @@
-//! The top bar, in four groups:
-//! file (left) · page navigation (centre) · view and zoom · tools (right).
-//! Only "Open" uses the accent colour.
+//! The top bar, in three zones:
+//! file (left) · page navigation (centre) · zoom, view and tools (right).
+//!
+//! Each control appears once. Less frequent actions (page layout, reading
+//! mode, copy, save, properties) live in the two menus on the right so the bar
+//! stays quiet.
 
 use super::{
     theme::{color, size, space},
@@ -23,6 +26,9 @@ use gpui_kit::{
     *,
 };
 
+/// Space between buttons inside a group.
+const GROUP_GAP: f32 = space::XS;
+
 impl PdfViewer {
     pub(crate) fn render_toolbar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_doc = self.has_document();
@@ -34,7 +40,7 @@ impl PdfViewer {
             .px(px(space::SM))
             .flex()
             .items_center()
-            .gap(px(space::SM))
+            .gap(px(space::LG))
             .bg(rgb(color::CHROME))
             .border_b_1()
             .border_color(rgb(color::CHROME_BORDER))
@@ -47,11 +53,10 @@ impl PdfViewer {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(2.0))
+                    .gap(px(GROUP_GAP))
                     .child(self.render_zoom_group(has_doc, cx))
-                    .child(divider())
-                    .child(self.render_view_group(has_doc, cx))
-                    .child(divider())
+                    .child(divider().mx(px(space::SM)))
+                    .child(self.render_view_menu(has_doc, cx))
                     .child(self.render_tools_group(has_doc, cx)),
             )
     }
@@ -67,25 +72,21 @@ impl PdfViewer {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(space::SM))
+            .gap(px(GROUP_GAP))
             .child(
                 icon_button("toggle-sidebar", IconName::PanelLeft, keys("Sidebar (Ctrl+B)"))
                     .selected(self.sidebar_open)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
             .child(
-                Button::new("open")
-                    .primary()
-                    .icon(Icon::new(IconName::FolderOpen))
-                    .label("Open")
-                    .tooltip(keys("Open a PDF (Ctrl+O)"))
+                icon_button("open", IconName::FolderOpen, keys("Open a PDF (Ctrl+O)"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
             )
             .child(
                 div()
                     .id("file-name")
                     .min_w_0()
-                    .ml(px(space::XS))
+                    .ml(px(space::SM))
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(if self.has_document() {
@@ -110,7 +111,7 @@ impl PdfViewer {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(space::XS))
+            .gap(px(GROUP_GAP))
             .child(
                 icon_button("prev-page", IconName::ChevronLeft, "Previous page (←)")
                     .disabled(!has_doc || at_start)
@@ -118,20 +119,25 @@ impl PdfViewer {
             )
             .child(
                 div()
-                    .w(px(56.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .px(px(space::XS))
                     .child(
-                        Input::new(&self.page_input)
-                            .small()
-                            .disabled(!has_doc)
-                            .aria_label("Page number"),
+                        div().w(px(52.0)).child(
+                            Input::new(&self.page_input)
+                                .small()
+                                .disabled(!has_doc)
+                                .aria_label("Page number"),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(36.0))
+                            .text_sm()
+                            .text_color(rgb(color::TEXT_SECONDARY))
+                            .child(if has_doc { format!("of {count}") } else { "of –".into() }),
                     ),
-            )
-            .child(
-                div()
-                    .min_w(px(36.0))
-                    .text_sm()
-                    .text_color(rgb(color::TEXT_SECONDARY))
-                    .child(if has_doc { format!("/ {count}") } else { "/ –".into() }),
             )
             .child(
                 icon_button("next-page", IconName::ChevronRight, "Next page (→)")
@@ -147,7 +153,7 @@ impl PdfViewer {
         div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(GROUP_GAP))
             .child(
                 icon_button("zoom-out", IconName::ZoomOut, keys("Zoom out (Ctrl+−)"))
                     .disabled(!has_doc)
@@ -157,10 +163,9 @@ impl PdfViewer {
                 Button::new("zoom-menu")
                     .ghost()
                     .label(zoom_label)
-                    .dropdown_caret(true)
                     .disabled(!has_doc)
-                    .min_w(px(78.0))
-                    .tooltip("Zoom options")
+                    .min_w(px(60.0))
+                    .tooltip(format!("Zoom: {}", self.zoom_mode.label()))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                         let Some(this) = view.upgrade() else {
                             return menu;
@@ -204,73 +209,55 @@ impl PdfViewer {
             )
     }
 
-    fn render_view_group(&self, has_doc: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// One menu for how pages are shown: layout and reading mode.
+    fn render_view_menu(&self, has_doc: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
-        let tone_view = view.clone();
-        let view_icon = match self.view_mode {
-            ViewMode::Continuous => IconName::Scroll,
-            ViewMode::SinglePage => IconName::File,
-            ViewMode::TwoPage => IconName::Columns2,
-        };
-        let tone_icon = match self.tone {
-            PageTone::Light => IconName::Sun,
-            PageTone::Dark => IconName::Moon,
-            PageTone::Sepia => IconName::Coffee,
-        };
 
-        div()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .child(
-                Button::new("view-mode")
-                    .ghost()
-                    .icon(Icon::new(view_icon))
-                    .disabled(!has_doc)
-                    .tooltip(format!("Page layout: {}", self.view_mode.label()))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                        let current = view.upgrade().map(|v| v.read(cx).view_mode);
-                        ViewMode::ALL.into_iter().fold(menu, |menu, mode| {
-                            let view = view.clone();
-                            menu.item(
-                                PopupMenuItem::new(mode.label())
-                                    .checked(current == Some(mode))
-                                    .on_click(move |_, window, cx| {
-                                        _ = view.update(cx, |v, cx| v.set_view_mode(mode, window, cx));
-                                    }),
-                            )
-                        })
-                    }),
-            )
-            .child(
-                Button::new("reading-mode")
-                    .ghost()
-                    .icon(Icon::new(tone_icon))
-                    .tooltip(format!("Reading mode: {}", self.tone.label()))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                        let current = tone_view.upgrade().map(|v| v.read(cx).tone);
-                        PageTone::ALL.into_iter().fold(menu, |menu, tone| {
-                            let view = tone_view.clone();
-                            menu.item(
-                                PopupMenuItem::new(tone.label())
-                                    .checked(current == Some(tone))
-                                    .on_click(move |_, _, cx| {
-                                        _ = view.update(cx, |v, cx| v.set_tone(tone, cx));
-                                    }),
-                            )
-                        })
-                    }),
-            )
+        icon_button(
+            "view-menu",
+            IconName::BookOpen,
+            format!("View: {} · {}", self.view_mode.label(), self.tone.label()),
+        )
+        .disabled(!has_doc)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            let Some((mode, tone)) = view.upgrade().map(|v| {
+                let v = v.read(cx);
+                (v.view_mode, v.tone)
+            }) else {
+                return menu;
+            };
+            let menu = ViewMode::ALL.into_iter().fold(menu.label("Page layout"), |menu, m| {
+                let view = view.clone();
+                menu.item(
+                    PopupMenuItem::new(m.label())
+                        .checked(mode == m)
+                        .on_click(move |_, window, cx| {
+                            _ = view.update(cx, |v, cx| v.set_view_mode(m, window, cx));
+                        }),
+                )
+            });
+            PageTone::ALL
+                .into_iter()
+                .fold(menu.separator().label("Reading mode"), |menu, t| {
+                    let view = view.clone();
+                    menu.item(
+                        PopupMenuItem::new(t.label())
+                            .checked(tone == t)
+                            .on_click(move |_, _, cx| {
+                                _ = view.update(cx, |v, cx| v.set_tone(t, cx));
+                            }),
+                    )
+                })
+        })
     }
 
     fn render_tools_group(&self, has_doc: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
-        let has_selection = self.has_selection();
 
         div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(GROUP_GAP))
             .child(
                 icon_button("find", IconName::Search, keys("Find (Ctrl+F)"))
                     .selected(self.search_open)
@@ -284,22 +271,15 @@ impl PdfViewer {
                     })),
             )
             .child(
-                icon_button(
-                    "copy",
-                    IconName::Copy,
-                    if has_selection {
-                        keys("Copy selected text (Ctrl+C)")
-                    } else {
-                        keys("Copy selected text (Ctrl+C) — select text on the page first")
-                    },
-                )
-                .disabled(!has_selection)
-                .on_click(cx.listener(|this, _, window, cx| this.copy_selection(window, cx))),
-            )
-            .child(
                 icon_button("more", IconName::Ellipsis, "More")
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                        let has_doc = view.upgrade().is_some_and(|v| v.read(cx).has_document());
+                        let (has_doc, has_selection) = view
+                            .upgrade()
+                            .map(|v| {
+                                let v = v.read(cx);
+                                (v.has_document(), v.has_selection())
+                            })
+                            .unwrap_or_default();
                         let action = |label: &str,
                                       icon: IconName,
                                       enabled: bool,
@@ -312,9 +292,16 @@ impl PdfViewer {
                                     _ = view.update(cx, |v, cx| f(v, window, cx));
                                 })
                         };
-                        menu.item(action("Copy page text", IconName::FileText, has_doc, |v, w, cx| {
+                        menu.item(action(
+                            &keys("Copy selection    Ctrl+C"),
+                            IconName::Copy,
+                            has_selection,
+                            |v, w, cx| v.copy_selection(w, cx),
+                        ))
+                        .item(action("Copy page text", IconName::FileText, has_doc, |v, w, cx| {
                             v.copy_page_text(w, cx)
                         }))
+                        .separator()
                         .item(action("Save a copy…", IconName::Save, has_doc, |v, w, cx| {
                             v.save_copy(w, cx)
                         }))

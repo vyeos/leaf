@@ -1,34 +1,33 @@
-//! The bottom bar: persistent facts (page, zoom, layout, selection) on the
-//! left, the shortcuts cheat-sheet on the right. Events go to toasts instead.
+//! The bottom bar: where the open file lives and how much text is selected on
+//! the left, the shortcuts cheat-sheet on the right. Events go to toasts.
 
 use super::theme::{color, size, space};
-use crate::viewer::{Overlay, PdfViewer, ZoomMode};
+use crate::viewer::{Overlay, PdfViewer};
 use gpui_kit::{
     assets::IconName,
     component::{
         Icon, Sizable,
         button::{Button, ButtonVariants},
     },
+    prelude::FluentBuilder,
     *,
 };
 
 impl PdfViewer {
     pub(crate) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut facts: Vec<String> = Vec::new();
-        if self.has_document() {
-            facts.push(format!("Page {} of {}", self.current_page + 1, self.page_count()));
-            let zoom = format!("{:.0}%", self.zoom * 100.0);
-            facts.push(match self.zoom_mode {
-                ZoomMode::Custom(_) => zoom,
-                mode => format!("{zoom} · {}", mode.label()),
-            });
-            facts.push(self.view_mode.label().to_string());
-            if let Some(text) = self.selected_text() {
-                facts.push(format!("{} characters selected", text.chars().count()));
-            }
-        } else {
-            facts.push("No document open".into());
-        }
+        // Page, zoom and layout are already on the toolbar; this bar only
+        // carries what the toolbar doesn't show.
+        let location = match &self.doc {
+            Some(doc) => doc
+                .path
+                .parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default(),
+            None => "No document open".into(),
+        };
+        let selection = self
+            .selected_text()
+            .map(|text| format!("{} characters selected", text.chars().count()));
 
         div()
             .h(px(size::STATUS_H))
@@ -43,16 +42,16 @@ impl PdfViewer {
             .border_color(rgb(color::CHROME_BORDER))
             .text_xs()
             .text_color(rgb(color::TEXT_SECONDARY))
+            .gap(px(space::LG))
             .child(
-                div().flex().items_center().gap(px(space::SM)).children(
-                    facts.into_iter().enumerate().flat_map(|(i, fact)| {
-                        let sep = (i > 0).then(|| div().text_color(rgb(color::TEXT_MUTED)).child("·"));
-                        sep.into_iter()
-                            .map(IntoElement::into_any_element)
-                            .chain(std::iter::once(div().child(fact).into_any_element()))
-                    }),
-                ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(color::TEXT_MUTED))
+                    .child(location),
             )
+            .when_some(selection, |el, s| el.child(div().flex_none().child(s)))
             .child(
                 Button::new("shortcuts")
                     .ghost()

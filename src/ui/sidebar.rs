@@ -46,15 +46,22 @@ impl PdfViewer {
                 .flex_1()
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_tab(which, cx)))
         };
+        // A segmented control: one recessed track, the active tab raised.
         div()
             .flex_none()
-            .flex()
-            .gap(px(space::XS))
             .p(px(space::SM))
             .border_b_1()
             .border_color(rgb(color::CHROME_BORDER))
-            .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails, self.sidebar_tab))
-            .child(tab("tab-outline", "Outline", SidebarTab::Outline, self.sidebar_tab))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(2.0))
+                    .p(px(2.0))
+                    .rounded(px(radius::LG))
+                    .bg(rgb(color::SURFACE))
+                    .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails, self.sidebar_tab))
+                    .child(tab("tab-outline", "Outline", SidebarTab::Outline, self.sidebar_tab)),
+            )
     }
 
     fn render_thumbnails(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -103,8 +110,10 @@ impl PdfViewer {
                 } else {
                     rgba(0x00000000)
                 })
-                .when(is_current, |el| el.bg(rgba(color::ACCENT_SOFT)))
-                .when(!is_current, |el| el.hover(|s| s.bg(rgb(color::SURFACE_HOVER))))
+                .when(!is_current, |el| {
+                    el.hover(|s| s.bg(rgb(color::SURFACE_HOVER)))
+                        .active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.jump_to_page(i, window, cx)))
                 .child(
@@ -113,10 +122,9 @@ impl PdfViewer {
                         .w(px(thumb_w))
                         .h(px(img_h))
                         .mx_auto()
-                        .rounded(px(radius::SM))
+                        .rounded(px(1.0))
                         .overflow_hidden()
                         .bg(rgb(paper))
-                        .shadow_sm()
                         .when_some(image, |el, image| el.child(img(image).size_full()))
                         // Page number pill, bottom-right.
                         .child(
@@ -132,7 +140,7 @@ impl PdfViewer {
                                     el.bg(rgb(color::ACCENT)).text_color(rgb(color::ON_ACCENT))
                                 })
                                 .when(!is_current, |el| {
-                                    el.bg(rgba(0x000000B3)).text_color(rgb(color::TEXT))
+                                    el.bg(rgba(color::PILL)).text_color(rgb(color::TEXT))
                                 })
                                 .child((i + 1).to_string()),
                         )
@@ -143,12 +151,14 @@ impl PdfViewer {
                                     .absolute()
                                     .top(px(space::XS))
                                     .right(px(space::XS))
-                                    .px(px(6.0))
-                                    .rounded_full()
-                                    .bg(rgb(0xFFB020))
+                                    .px(px(5.0))
+                                    .rounded(px(radius::SM))
+                                    .bg(rgba(color::PILL))
+                                    .border_1()
+                                    .border_color(rgb(color::ACCENT))
                                     .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(0x1B1B1E))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(color::ACCENT))
                                     .child(matches.to_string()),
                             )
                         }),
@@ -193,7 +203,6 @@ impl PdfViewer {
                 .min_h(px(30.0))
                 .pr(px(space::SM))
                 .pl(px(space::SM + item.depth as f32 * 14.0))
-                .rounded(px(radius::SM))
                 .border_l_2()
                 .border_color(if is_current {
                     rgb(color::ACCENT).into()
@@ -204,7 +213,9 @@ impl PdfViewer {
                 .text_color(rgb(if is_current { color::TEXT } else { color::TEXT_SECONDARY }))
                 .when(is_current, |el| el.bg(rgba(color::ACCENT_SOFT)))
                 .hover(|s| s.bg(rgb(color::SURFACE_HOVER)).text_color(rgb(color::TEXT)))
-                .when(page.is_some(), |el| el.cursor_pointer())
+                .when(page.is_some(), |el| {
+                    el.cursor_pointer().active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(p) = page {
                         this.jump_to_page(p, window, cx);

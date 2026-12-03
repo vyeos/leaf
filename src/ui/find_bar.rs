@@ -30,7 +30,7 @@ pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoEleme
         .bg(rgb(color::ELEVATED))
         .border_1()
         .border_color(rgb(color::CHROME_BORDER))
-        .shadow_lg()
+        .shadow(super::theme::float_shadow())
         // Keep clicks in the bar from reaching the page underneath.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(

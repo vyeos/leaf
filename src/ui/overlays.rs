@@ -32,9 +32,164 @@ impl PdfViewer {
             .cloned()
             .collect();
 
+        // Two columns, left-aligned: what to do on the left, where you were on
+        // the right. They wrap into one column when the window is narrow.
+        let column = || div().flex_1().flex_basis(px(280.0)).min_w(px(240.0)).flex().flex_col();
+
+        let intro = column()
+            .gap(px(space::LG))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .child(img(crate::assets::LOGO_PATH).size(px(28.0)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(color::TEXT_SECONDARY))
+                            .child("Quire"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::SM))
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .line_height(relative(1.15))
+                            .child("Open a PDF to start reading"),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(400.0))
+                            .text_sm()
+                            .line_height(relative(1.5))
+                            .text_color(rgb(color::TEXT_SECONDARY))
+                            .child("Drop a file anywhere in this window, or pick one from disk."),
+                    ),
+            )
+            .child(
+                div()
+                    .pt(px(space::XS))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        Button::new("welcome-open")
+                            .primary()
+                            .large()
+                            .icon(Icon::new(IconName::FolderOpen))
+                            .label("Open PDF…")
+                            .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(space::XS))
+                            .children(keys("Ctrl+O").split('+').map(|k| key_chip(k).text_color(rgb(color::TEXT_SECONDARY)))),
+                    ),
+            );
+
+        let recents = column()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pb(px(space::SM))
+                    .border_b_1()
+                    .border_color(rgb(color::CHROME_BORDER))
+                    .child(caption("Recent"))
+                    .when(!recent.is_empty(), |el| {
+                        el.child(caption(format!("{}", recent.len())))
+                    }),
+            )
+            .when(recent.is_empty(), |el| {
+                el.child(
+                    div()
+                        .mt(px(space::MD))
+                        .flex()
+                        .items_start()
+                        .gap(px(space::MD))
+                        .p(px(space::LG))
+                        .rounded(px(radius::LG))
+                        .bg(rgb(color::SURFACE))
+                        .child(
+                            Icon::new(IconName::FileText)
+                                .text_color(rgb(color::TEXT_MUTED)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(div().text_sm().child("Nothing here yet"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .line_height(relative(1.5))
+                                        .text_color(rgb(color::TEXT_MUTED))
+                                        .child("Files you open appear here, so you can pick up where you left off."),
+                                ),
+                        ),
+                )
+            })
+            .children(recent.into_iter().enumerate().map(|(i, path)| {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let dir = path
+                    .parent()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default();
+                div()
+                    .id(("recent", i))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .px(px(space::SM))
+                    .py(px(space::SM))
+                    .mx(px(-space::SM))
+                    .rounded(px(radius::MD))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(color::SURFACE_HOVER)))
+                    .active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_path(path.clone(), None, window, cx)
+                    }))
+                    .child(
+                        Icon::new(IconName::FileText)
+                            .small()
+                            .flex_none()
+                            .text_color(rgb(color::TEXT_MUTED)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_sm().truncate().child(name))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(color::TEXT_MUTED))
+                                    .truncate()
+                                    .child(dir),
+                            ),
+                    )
+            }));
+
         div()
+            .id("welcome")
             .flex_1()
             .h_full()
+            .overflow_y_scroll()
             .bg(rgb(color::CANVAS))
             .flex()
             .items_center()
@@ -42,104 +197,15 @@ impl PdfViewer {
             .p(px(space::XXL))
             .child(
                 div()
-                    .w(px(440.0))
+                    .w_full()
+                    .max_w(px(760.0))
                     .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(space::LG))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(space::MD))
-                            .p(px(space::XXL))
-                            .rounded(px(radius::LG))
-                            .border_2()
-                            .border_dashed()
-                            .border_color(rgb(color::CHROME_BORDER))
-                            .child(img(crate::assets::LOGO_PATH).size(px(72.0)))
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .child("Quire"),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .text_color(rgb(color::TEXT_SECONDARY))
-                                    .child("Open a PDF to start reading"),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(color::TEXT_SECONDARY))
-                                    .child("Drop a file anywhere in this window, or"),
-                            )
-                            .child(
-                                Button::new("welcome-open")
-                                    .primary()
-                                    .large()
-                                    .icon(Icon::new(IconName::FolderOpen))
-                                    .label("Open PDF…")
-                                    .tooltip(keys("Ctrl+O"))
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
-                            ),
-                    )
-                    .when(!recent.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(div().px(px(space::SM)).pb(px(space::XS)).child(caption("Recent files")))
-                                .children(recent.into_iter().enumerate().map(|(i, path)| {
-                                    let name = path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().to_string())
-                                        .unwrap_or_default();
-                                    let dir = path
-                                        .parent()
-                                        .map(|d| d.display().to_string())
-                                        .unwrap_or_default();
-                                    div()
-                                        .id(("recent", i))
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(space::SM))
-                                        .px(px(space::SM))
-                                        .py(px(6.0))
-                                        .rounded(px(radius::MD))
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(color::SURFACE_HOVER)))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.open_path(path.clone(), None, window, cx)
-                                        }))
-                                        .child(
-                                            Icon::new(IconName::FileText)
-                                                .small()
-                                                .text_color(rgb(color::TEXT_MUTED)),
-                                        )
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .flex()
-                                                .flex_col()
-                                                .child(div().text_sm().truncate().child(name))
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(rgb(color::TEXT_MUTED))
-                                                        .truncate()
-                                                        .child(dir),
-                                                ),
-                                        )
-                                })),
-                        )
-                    }),
+                    .flex_wrap()
+                    .items_start()
+                    .gap_x(px(space::XXL * 2.0))
+                    .gap_y(px(space::XXL))
+                    .child(intro)
+                    .child(recents),
             )
     }
 
@@ -217,7 +283,7 @@ fn modal(title: &str, body: AnyElement, cx: &mut Context<PdfViewer>) -> impl Int
                 .bg(rgb(color::ELEVATED))
                 .border_1()
                 .border_color(rgb(color::CHROME_BORDER))
-                .shadow_xl()
+                .shadow(super::theme::float_shadow())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     div()

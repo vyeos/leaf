@@ -3,7 +3,7 @@
 
 use super::theme::{color, radius};
 use crate::{
-    pdf::NormRect,
+    pdf::{NormRect, PageTone},
     viewer::{Layout, PdfViewer},
 };
 use gpui_kit::{
@@ -104,7 +104,16 @@ impl PdfViewer {
     ) -> AnyElement {
         let image = self.best_page_image(i);
         let paper = self.tone.paper_rgb();
-        let placeholder_text = if paper == 0x1F1F22 { 0x6A6A72 } else { 0x9A9AA2 };
+        let skeleton = if self.tone == PageTone::Dark {
+            color::SKELETON_ON_DARK
+        } else {
+            color::SKELETON_ON_LIGHT
+        };
+        let shadow = |alpha: f32| {
+            let mut c = super::theme::hsla(color::SHADOW);
+            c.a = alpha;
+            c
+        };
 
         let selection = self.selection_rects(i);
         let matches: Vec<(NormRect, bool)> = self
@@ -129,14 +138,14 @@ impl PdfViewer {
             .rounded(px(2.0))
             .shadow(vec![
                 BoxShadow {
-                    color: hsla(0.0, 0.0, 0.0, 0.35),
-                    offset: point(px(0.0), px(2.0)),
-                    blur_radius: px(10.0),
-                    spread_radius: px(0.0),
+                    color: shadow(0.45),
+                    offset: point(px(0.0), px(6.0)),
+                    blur_radius: px(18.0),
+                    spread_radius: px(-4.0),
                     inset: false,
                 },
                 BoxShadow {
-                    color: hsla(0.0, 0.0, 0.0, 0.25),
+                    color: shadow(0.35),
                     offset: point(px(0.0), px(0.0)),
                     blur_radius: px(1.5),
                     spread_radius: px(0.0),
@@ -154,15 +163,7 @@ impl PdfViewer {
             )
             .child(match image {
                 Some(image) => img(image).size_full().into_any_element(),
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_sm()
-                    .text_color(rgb(placeholder_text))
-                    .child(format!("Loading page {}…", i + 1))
-                    .into_any_element(),
+                None => page_skeleton(i, w, skeleton).into_any_element(),
             })
             .children(
                 matches
@@ -170,7 +171,7 @@ impl PdfViewer {
                     .map(move |(r, active)| {
                         overlay_rect(r, w, h, if active { color::MATCH_ACTIVE } else { color::MATCH })
                             .when(active, |el| {
-                                el.border_1().border_color(rgb(0xFF8A00))
+                                el.border_1().border_color(rgb(color::MATCH_ACTIVE_EDGE))
                             })
                     }),
             )
@@ -185,6 +186,37 @@ impl PdfViewer {
     fn render_find_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         super::find_bar::render(self, cx)
     }
+}
+
+/// Stand-in for a page still being rendered: a heading bar and a few text
+/// lines shaped like a page, gently pulsing so it reads as "on its way".
+fn page_skeleton(i: usize, page_w: f32, fill: u32) -> impl IntoElement {
+    // Margins and bar heights scale with the page so it looks right at any zoom.
+    let unit = (page_w / 60.0).max(2.0);
+    // Uneven line lengths, varied per page so neighbours don't look stamped.
+    const WIDTHS: [f32; 9] = [0.92, 0.97, 0.88, 0.95, 0.62, 0.94, 0.9, 0.97, 0.71];
+    let bar = |frac: f32, h: f32| {
+        div()
+            .w(relative(frac))
+            .h(px(h))
+            .rounded(px(radius::SM))
+            .bg(rgba(fill))
+    };
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap(px(unit * 1.4))
+        .p(px(unit * 6.0))
+        .child(bar(0.48, unit * 2.6).mb(px(unit * 2.0)))
+        .children((0..WIDTHS.len()).map(move |k| bar(WIDTHS[(k + i) % WIDTHS.len()], unit)))
+        .with_animation(
+            ("page-skeleton", i),
+            Animation::new(std::time::Duration::from_millis(1400))
+                .repeat()
+                .with_easing(pulsating_between(0.45, 1.0)),
+            |el, t| el.opacity(t),
+        )
 }
 
 fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: u32) -> Div {
