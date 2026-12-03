@@ -1,12 +1,18 @@
-# Builds Quire for Windows, Linux and macOS and publishes the archives as a
-# GitHub release. Runs when a version tag is pushed (git tag v0.1.0 && git push origin v0.1.0),
-# or by hand from the Actions tab, which only builds and keeps the archives as
-# workflow artifacts.
+# Builds Quire's installers for Windows, Linux and macOS and publishes them as
+# a GitHub release. Runs when a version tag is pushed (git tag v0.1.0 && git
+# push origin v0.1.0), or by hand from the Actions tab, which builds and tests
+# everything and keeps the files as workflow artifacts without publishing.
 #
-# Each archive holds the program, the PDFium library it loads and PDFium's
-# license (on macOS, inside Quire.app, a universal build for Apple Silicon and
-# Intel). scripts/install.ps1 and scripts/install.sh download these by name,
-# so keep the names in step with them.
+# Release files (scripts/install.ps1, scripts/install.sh and the README link to
+# these names, so keep them in step):
+#
+#   quire-windows-x64-setup.exe  installer: Start menu, Open with, PATH, uninstall
+#   quire-windows-x64.zip        portable: unzip and run quire.exe
+#   quire-linux-x64.deb / .rpm   packages for Debian/Ubuntu and Fedora/openSUSE
+#   quire-linux-x64.tar.gz       any distribution, used by install.sh
+#   quire-macos.dmg              Quire.app, universal (Apple Silicon and Intel)
+#
+# Every job installs what it built on the runner, checks it, and uninstalls it.
 
 name: Release
 
@@ -19,48 +25,153 @@ on:
 # feature targets this build; bump the two together.
 env:
   PDFIUM_VERSION: chromium/8125
+  INNO_SETUP_VERSION: 6.7.4
+  NFPM_VERSION: 2.49.0
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            archive: quire-windows-x64.zip
-            pdfium: pdfium-win-x64.tgz
-          - os: ubuntu-22.04 # older glibc, so the binary runs on more distributions
-            archive: quire-linux-x64.tar.gz
-            pdfium: pdfium-linux-x64.tgz
-          - os: macos-latest
-            archive: quire-macos.zip
-            pdfium: pdfium-mac-univ.tgz
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
-
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        if: runner.os != 'macOS'
         run: cargo build --release --locked
 
-      - name: Build (macOS, Apple Silicon and Intel)
-        if: runner.os == 'macOS'
+      - name: Download PDFium
+        shell: bash
+        run: |
+          curl -fsSL -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_VERSION}/pdfium-win-x64.tgz"
+          mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
+
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist\quire | Out-Null
+          Copy-Item target\release\quire.exe, pdfium\bin\pdfium.dll dist\quire\
+          Copy-Item pdfium\LICENSE dist\quire\PDFium-LICENSE
+          Compress-Archive -Path dist\quire\* -DestinationPath dist\quire-windows-x64.zip
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $inno = "innosetup-$env:INNO_SETUP_VERSION.exe"
+          $tag = "is-" + $env:INNO_SETUP_VERSION.Replace(".", "_")
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/$inno" -OutFile $inno
+          Start-Process ".\$inno" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/ALLUSERS" -Wait
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $icon = (Get-ChildItem target\release\build -Recurse -Filter quire.ico | Select-Object -First 1).FullName
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\dist\quire" "/DIconFile=$icon" "/DOutputDir=$PWD\dist" installer\windows\quire.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+      - name: Test install and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./scripts/install.ps1 -Installer dist\quire-windows-x64-setup.exe
+          $dir = "$env:LOCALAPPDATA\Programs\Quire"
+          foreach ($f in "$dir\quire.exe", "$dir\pdfium.dll", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Quire.lnk") {
+            if (-not (Test-Path $f)) { throw "missing after install: $f" }
+          }
+          if (-not (Test-Path "HKCU:\Software\Classes\Quire.PDF\shell\open\command")) { throw "no Open with entry" }
+          if (([Environment]::GetEnvironmentVariable("Path", "User") -split ";") -notcontains $dir) { throw "not on PATH" }
+          # The runner may have no GPU to open a window with, so this only warns.
+          $p = Start-Process "$dir\quire.exe" -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { Write-Host "::warning::quire.exe exited straight away with code $($p.ExitCode)" }
+          else { $p | Stop-Process }
+          ./scripts/install.ps1 -Uninstall
+          if (Test-Path "$dir\quire.exe") { throw "quire.exe still there after uninstall" }
+          if (Test-Path "HKCU:\Software\Classes\Quire.PDF") { throw "Open with entry still there after uninstall" }
+          if (([Environment]::GetEnvironmentVariable("Path", "User") -split ";") -contains $dir) { throw "still on PATH after uninstall" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/quire-windows-x64-setup.exe
+            dist/quire-windows-x64.zip
+
+  linux:
+    runs-on: ubuntu-22.04 # older glibc, so the binary runs on more distributions
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev rpm
+          curl -fsSL -o nfpm.deb "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb"
+          sudo dpkg -i nfpm.deb
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Download PDFium
+        run: |
+          curl -fsSL -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_VERSION}/pdfium-linux-x64.tgz"
+          mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
+
+      - name: Packages
+        run: |
+          export VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          mkdir -p dist/quire
+          nfpm package -f installer/linux/nfpm.yaml -p deb -t dist/quire-linux-x64.deb
+          nfpm package -f installer/linux/nfpm.yaml -p rpm -t dist/quire-linux-x64.rpm
+          install -m755 target/release/quire dist/quire/quire
+          install -m644 pdfium/lib/libpdfium.so dist/quire/libpdfium.so
+          install -m644 pdfium/LICENSE dist/quire/PDFium-LICENSE
+          install -m644 assets/linux/quire.desktop dist/quire/quire.desktop
+          install -m644 assets/brand/logo.svg dist/quire/quire.svg
+          tar -czf dist/quire-linux-x64.tar.gz -C dist quire
+          rpm -qpl dist/quire-linux-x64.rpm
+
+      - name: Test the .deb
+        run: |
+          sudo apt-get install -y ./dist/quire-linux-x64.deb
+          test -x /usr/bin/quire
+          test -f /usr/lib/quire/libpdfium.so
+          test -f /usr/share/applications/quire.desktop
+          if ldd /usr/bin/quire /usr/lib/quire/libpdfium.so | grep "not found"; then exit 1; fi
+          sudo apt-get remove -y quire
+          test ! -e /usr/bin/quire
+
+      - name: Test install.sh
+        run: |
+          sh scripts/install.sh --archive dist/quire-linux-x64.tar.gz
+          test -x ~/.local/bin/quire
+          test -f ~/.local/lib/quire/libpdfium.so
+          test -f ~/.local/share/applications/quire.desktop
+          sh scripts/install.sh --uninstall
+          test ! -e ~/.local/bin/quire
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/quire-linux-x64.deb
+            dist/quire-linux-x64.rpm
+            dist/quire-linux-x64.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (Apple Silicon and Intel)
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
@@ -69,45 +180,35 @@ jobs:
             target/aarch64-apple-darwin/release/quire target/x86_64-apple-darwin/release/quire
 
       - name: Download PDFium
-        shell: bash
         run: |
-          curl -fsSL -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_VERSION}/${{ matrix.pdfium }}"
+          curl -fsSL -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_VERSION}/pdfium-mac-univ.tgz"
           mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
 
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Disk image
         run: |
-          New-Item -ItemType Directory quire | Out-Null
-          Copy-Item target\release\quire.exe, pdfium\bin\pdfium.dll quire\
-          Copy-Item pdfium\LICENSE quire\PDFium-LICENSE
-          Compress-Archive -Path quire\* -DestinationPath ${{ matrix.archive }}
+          mkdir -p dist/dmg
+          sh scripts/macos-bundle.sh target/release/quire pdfium dist/dmg/Quire.app
+          lipo -info dist/dmg/Quire.app/Contents/MacOS/quire
+          codesign --verify --deep --strict dist/dmg/Quire.app
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname Quire -srcfolder dist/dmg -ov -format UDZO dist/quire-macos.dmg
 
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
+      - name: Test install.sh
         run: |
-          mkdir quire
-          install -m755 target/release/quire quire/quire
-          install -m644 pdfium/lib/libpdfium.so quire/libpdfium.so
-          install -m644 pdfium/LICENSE quire/PDFium-LICENSE
-          install -m644 assets/linux/quire.desktop quire/quire.desktop
-          install -m644 assets/brand/logo.svg quire/quire.svg
-          tar -czf ${{ matrix.archive }} quire
-
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          sh scripts/macos-bundle.sh target/release/quire pdfium Quire.app
-          lipo -info Quire.app/Contents/MacOS/quire
-          ditto -c -k --keepParent Quire.app ${{ matrix.archive }}
+          sh scripts/install.sh --archive dist/quire-macos.dmg
+          test -x ~/Applications/Quire.app/Contents/MacOS/quire
+          test -f ~/Applications/Quire.app/Contents/Frameworks/libpdfium.dylib
+          test -L ~/.local/bin/quire
+          sh scripts/install.sh --uninstall
+          test ! -e ~/Applications/Quire.app
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: macos
+          path: dist/quire-macos.dmg
 
   release:
-    needs: build
+    needs: [windows, linux, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

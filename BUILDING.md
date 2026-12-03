@@ -58,8 +58,8 @@ cd ~/quire
 cargo build --release
 mkdir -p dist
 sh scripts/macos-bundle.sh target/release/quire pdfium dist/Quire.app
-ditto -c -k --keepParent dist/Quire.app dist/quire-macos.zip
-sh scripts/install.sh --archive dist/quire-macos.zip
+hdiutil create -volname Quire -srcfolder dist/Quire.app -ov -format UDZO dist/quire-macos.dmg
+sh scripts/install.sh --archive dist/quire-macos.dmg
 ```
 
 **Updating.** Pull the changes, then run step 4 again. It replaces the
@@ -153,16 +153,16 @@ tar -czf dist/quire-linux.tar.gz -C dist quire
 sh scripts/install.sh --archive dist/quire-linux.tar.gz
 ```
 
-On Windows the same works with a zip of `quire.exe`, `pdfium.dll` and
-`PDFium-LICENSE`:
+On Windows, build the installer with [Inno Setup 6](https://jrsoftware.org/isdl.php)
+and run it:
 
 ```powershell
 cargo build --release
 New-Item -ItemType Directory -Force dist\quire | Out-Null
 Copy-Item target\release\quire.exe, pdfium.dll dist\quire\
 Copy-Item pdfium\LICENSE dist\quire\PDFium-LICENSE
-Compress-Archive -Force dist\quire\* dist\quire-windows.zip
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Archive dist\quire-windows.zip
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\windows\quire.iss
+.\dist\quire-windows-x64-setup.exe
 ```
 
 ## If something goes wrong
@@ -182,15 +182,17 @@ the folder it was started from. To keep it somewhere else, set the
 
 ## Publishing a release
 
-Pushing a version tag builds the Windows, Linux and macOS archives on GitHub Actions
-(`.github/workflows/release.yml`) and publishes them as a release, which the
-install scripts download:
+Pushing a version tag builds the installers on GitHub Actions
+(`.github/workflows/release.yml`), installs and uninstalls each one on a
+fresh machine to check it, and publishes them as a release:
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Bump `version` in `Cargo.toml` first. To change the PDFium build, update
+Bump `version` in `Cargo.toml` first. To check the installers without publishing,
+run the workflow by hand from the Actions tab; the files are kept as workflow
+artifacts. To change the PDFium build, update
 `PDFIUM_VERSION` in the workflow, the links on this page and the
 `pdfium-render` version together.

@@ -16,7 +16,7 @@
 # Both make sure ~/.local/bin is on your PATH. Nothing here needs sudo.
 #
 # Pass --archive FILE to install from a downloaded release archive
-# (quire-linux-x64.tar.gz or quire-macos.zip).
+# (quire-linux-x64.tar.gz or quire-macos.dmg).
 
 set -eu
 
@@ -52,7 +52,7 @@ case "$(uname -s)" in
     ;;
   Darwin)
     os=macos
-    asset=quire-macos.zip
+    asset=quire-macos.dmg
     app="$HOME/Applications/Quire.app"
     lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
     settings="$HOME/Library/Application Support/Quire"
@@ -101,11 +101,12 @@ if [ "$os" = linux ]; then
   where="your app menu"
   default="xdg-mime default quire.desktop application/pdf"
 else
-  ditto -x -k "$archive" "$temp"
+  hdiutil attach "$archive" -nobrowse -readonly -quiet -mountpoint "$temp/dmg"
   pkill -x quire 2>/dev/null || true
   mkdir -p "$(dirname "$app")"
   rm -rf "$app"
-  ditto "$temp/Quire.app" "$app"
+  ditto "$temp/dmg/Quire.app" "$app"
+  hdiutil detach "$temp/dmg" -quiet
   # A browser download carries a quarantine flag that makes Gatekeeper refuse
   # the unsigned app; curl doesn't set it, but --archive may be such a file.
   xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
