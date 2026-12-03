@@ -271,16 +271,13 @@ impl PdfViewer {
         };
 
         // Open the file given on the command line (`quire file.pdf`, or a
-        // desktop "Open with"), otherwise reopen where the user left off.
+        // desktop "Open with"); otherwise start on the welcome page, which
+        // lists recent files.
         let from_args = std::env::args_os()
             .nth(1)
             .map(|arg| std::path::absolute(&arg).unwrap_or_else(|_| arg.into()));
         if let Some(path) = from_args {
             viewer.open_path(path, None, window, cx);
-        } else if let Some(last) = viewer.settings.last_file.clone() {
-            if last.exists() {
-                viewer.open_path(last, None, window, cx);
-            }
         }
 
         viewer

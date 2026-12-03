@@ -47,9 +47,6 @@ impl PdfViewer {
             Err(err) => {
                 if matches!(err, OpenError::NotFound) {
                     self.settings.recent.retain(|p| p != &path);
-                    if self.settings.last_file.as_ref() == Some(&path) {
-                        self.settings.last_file = None;
-                    }
                     self.save_soon(cx);
                 }
                 self.toast(NotificationType::Error, err.message(), window, cx);

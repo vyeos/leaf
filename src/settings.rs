@@ -1,5 +1,4 @@
-//! Remembered state between runs: recent files, the last open document,
-//! per-document page and zoom, sidebar layout and reading preferences.
+//! Remembered state between runs: recent files, per-document page and zoom, sidebar layout and reading preferences.
 //!
 //! Stored as a small line-based text file, `state.txt`, in the per-user
 //! settings folder (see [`Settings::config_dir`]), so no extra dependencies are
@@ -48,7 +47,6 @@ pub struct DocState {
 
 #[derive(Clone, Debug)]
 pub struct Settings {
-    pub last_file: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub sidebar_open: bool,
     pub sidebar_width: f32,
@@ -60,7 +58,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            last_file: None,
             recent: Vec::new(),
             sidebar_open: true,
             sidebar_width: crate::ui::theme::size::SIDEBAR_DEFAULT_W,
@@ -127,7 +124,6 @@ impl Settings {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(MAX_RECENT);
-        self.last_file = Some(path.to_path_buf());
     }
 
     fn parse(text: &str) -> Self {
@@ -137,7 +133,6 @@ impl Settings {
                 continue;
             };
             match key {
-                "last" => s.last_file = Some(PathBuf::from(value)),
                 "recent" => s.recent.push(PathBuf::from(value)),
                 "sidebar_open" => s.sidebar_open = value == "1",
                 "sidebar_width" => {
@@ -168,9 +163,6 @@ impl Settings {
 
     fn serialize(&self) -> String {
         let mut out = String::new();
-        if let Some(last) = &self.last_file {
-            out.push_str(&format!("last={}\n", last.display()));
-        }
         for path in &self.recent {
             out.push_str(&format!("recent={}\n", path.display()));
         }
@@ -212,7 +204,6 @@ mod tests {
             },
         );
         let back = Settings::parse(&s.serialize());
-        assert_eq!(back.last_file.as_deref(), Some(p.as_path()));
         assert_eq!(back.recent, vec![p.clone()]);
         assert!(!back.sidebar_open);
         assert_eq!(back.tone, "sepia");
