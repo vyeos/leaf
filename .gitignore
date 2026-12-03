@@ -1,7 +1,6 @@
 /target
-cargo.lock
 
-# PDFium, downloaded per system (see README)
+# PDFium, downloaded per system (see BUILDING.md)
 pdfium.dll
 libpdfium.so
 libpdfium.dylib
