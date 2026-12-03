@@ -6,7 +6,7 @@
 //! stays quiet.
 
 use super::{
-    theme::{color, size, space},
+    theme::{color, size, space, text},
     widgets::{divider, icon_button},
 };
 use crate::{
@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 
 /// Space between buttons inside a group.
-const GROUP_GAP: f32 = space::XS;
+const GROUP_GAP: f32 = space::BASE04;
 
 impl PdfViewer {
     pub(crate) fn render_toolbar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -37,13 +37,13 @@ impl PdfViewer {
             .h(px(size::TOOLBAR_H))
             .w_full()
             .flex_none()
-            .px(px(space::SM))
+            .px(px(space::BASE08))
             .flex()
             .items_center()
-            .gap(px(space::LG))
-            .bg(rgb(color::CHROME))
+            .gap(px(space::BASE16))
+            .bg(rgb(color::BACKGROUND))
             .border_b_1()
-            .border_color(rgb(color::CHROME_BORDER))
+            .border_color(rgb(color::BORDER))
             .child(self.render_file_group(cx))
             .child(self.render_page_group(has_doc, cx))
             .child(
@@ -55,7 +55,7 @@ impl PdfViewer {
                     .justify_end()
                     .gap(px(GROUP_GAP))
                     .child(self.render_zoom_group(has_doc, cx))
-                    .child(divider().mx(px(space::SM)))
+                    .child(divider().mx(px(space::BASE08)))
                     .child(self.render_view_menu(has_doc, cx))
                     .child(self.render_tools_group(has_doc, cx)),
             )
@@ -86,13 +86,12 @@ impl PdfViewer {
                 div()
                     .id("file-name")
                     .min_w_0()
-                    .ml(px(space::SM))
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
+                    .ml(px(space::BASE08))
+                    .text_size(px(text::DEFAULT))
                     .text_color(rgb(if self.has_document() {
                         color::TEXT
                     } else {
-                        color::TEXT_MUTED
+                        color::TEXT_PLACEHOLDER
                     }))
                     .truncate()
                     .child(name)
@@ -121,8 +120,8 @@ impl PdfViewer {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(space::SM))
-                    .px(px(space::XS))
+                    .gap(px(space::BASE08))
+                    .px(px(space::BASE04))
                     .child(
                         div().w(px(52.0)).child(
                             Input::new(&self.page_input)
@@ -134,8 +133,8 @@ impl PdfViewer {
                     .child(
                         div()
                             .min_w(px(36.0))
-                            .text_sm()
-                            .text_color(rgb(color::TEXT_SECONDARY))
+                            .text_size(px(text::SMALL))
+                            .text_color(rgb(color::TEXT_MUTED))
                             .child(if has_doc { format!("of {count}") } else { "of –".into() }),
                     ),
             )

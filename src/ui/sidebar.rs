@@ -1,17 +1,13 @@
 //! The left sidebar: page thumbnails or the document outline, with a drag
 //! handle on its right edge to resize it.
 
-use super::theme::{color, radius, space};
+use super::theme::{color, radius, size, space, text};
 use crate::viewer::{
     PdfViewer, SidebarTab,
     layout::{THUMB_GAP, THUMB_PAD, THUMB_SIDE_INSET},
 };
 use gpui_kit::{
-    component::{
-        Selectable, Sizable,
-        button::{Button, ButtonVariants},
-        scroll::ScrollableElement,
-    },
+    component::scroll::ScrollableElement,
     prelude::FluentBuilder,
     *,
 };
@@ -25,9 +21,9 @@ impl PdfViewer {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(rgb(color::CHROME))
+            .bg(rgb(color::PANEL))
             .border_r_1()
-            .border_color(rgb(color::CHROME_BORDER))
+            .border_color(rgb(color::BORDER))
             .child(self.render_sidebar_tabs(cx))
             .child(match self.sidebar_tab {
                 SidebarTab::Thumbnails => self.render_thumbnails(cx).into_any_element(),
@@ -36,31 +32,46 @@ impl PdfViewer {
             .child(self.render_resize_handle(cx))
     }
 
+    /// Zed's `TabBar`: every tab is boxed by `border`; the active one drops
+    /// its bottom edge so it opens into the panel below, and the empty rest
+    /// of the bar keeps the bottom rule.
     fn render_sidebar_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab = |id: &'static str, label: &'static str, which: SidebarTab, current: SidebarTab| {
-            Button::new(id)
-                .ghost()
-                .small()
-                .label(label)
-                .selected(which == current)
-                .flex_1()
+        let current = self.sidebar_tab;
+        let tab = |id: &'static str, label: &'static str, which: SidebarTab| {
+            let active = which == current;
+            div()
+                .id(id)
+                .h_full()
+                .flex()
+                .items_center()
+                .px(px(space::BASE12))
+                .border_r_1()
+                .border_color(rgb(color::BORDER))
+                .text_size(px(text::DEFAULT))
+                .when(active, |el| el.text_color(rgb(color::TEXT)))
+                .when(!active, |el| {
+                    el.border_b_1()
+                        .text_color(rgb(color::TEXT_MUTED))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(color::ELEMENT_HOVER)).text_color(rgb(color::TEXT)))
+                        .active(|s| s.bg(rgb(color::ELEMENT_ACTIVE)))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_tab(which, cx)))
+                .child(label)
         };
-        // A segmented control: one recessed track, the active tab raised.
         div()
             .flex_none()
-            .p(px(space::SM))
-            .border_b_1()
-            .border_color(rgb(color::CHROME_BORDER))
+            .h(px(size::TAB_BAR_H))
+            .flex()
+            .bg(rgb(color::PANEL))
+            .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails))
+            .child(tab("tab-outline", "Outline", SidebarTab::Outline))
             .child(
                 div()
-                    .flex()
-                    .gap(px(2.0))
-                    .p(px(2.0))
-                    .rounded(px(radius::LG))
-                    .bg(rgb(color::SURFACE))
-                    .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails, self.sidebar_tab))
-                    .child(tab("tab-outline", "Outline", SidebarTab::Outline, self.sidebar_tab)),
+                    .flex_1()
+                    .h_full()
+                    .border_b_1()
+                    .border_color(rgb(color::BORDER)),
             )
     }
 
@@ -103,16 +114,17 @@ impl PdfViewer {
                 .h(px(img_h + THUMB_PAD * 2.0))
                 .mb(px(THUMB_GAP))
                 .p(px(THUMB_PAD - 2.0))
-                .rounded(px(radius::MD))
+                .rounded(px(radius::SM))
                 .border_2()
                 .border_color(if is_current {
                     rgb(color::ACCENT).into()
                 } else {
                     rgba(0x00000000)
                 })
+                .when(is_current, |el| el.bg(rgb(color::ELEMENT_SELECTED)))
                 .when(!is_current, |el| {
-                    el.hover(|s| s.bg(rgb(color::SURFACE_HOVER)))
-                        .active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                    el.hover(|s| s.bg(rgb(color::ELEMENT_HOVER)))
+                        .active(|s| s.bg(rgb(color::ELEMENT_ACTIVE)))
                 })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.jump_to_page(i, window, cx)))
@@ -130,14 +142,14 @@ impl PdfViewer {
                         .child(
                             div()
                                 .absolute()
-                                .bottom(px(space::XS))
-                                .right(px(space::XS))
+                                .bottom(px(space::BASE04))
+                                .right(px(space::BASE04))
                                 .px(px(6.0))
                                 .rounded(px(radius::SM))
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .when(is_current, |el| {
-                                    el.bg(rgb(color::ACCENT)).text_color(rgb(color::ON_ACCENT))
+                                    el.bg(rgb(color::ACCENT)).text_color(rgb(color::EDITOR))
                                 })
                                 .when(!is_current, |el| {
                                     el.bg(rgba(color::PILL)).text_color(rgb(color::TEXT))
@@ -149,8 +161,8 @@ impl PdfViewer {
                             el.child(
                                 div()
                                     .absolute()
-                                    .top(px(space::XS))
-                                    .right(px(space::XS))
+                                    .top(px(space::BASE04))
+                                    .right(px(space::BASE04))
                                     .px(px(5.0))
                                     .rounded(px(radius::SM))
                                     .bg(rgba(color::PILL))
@@ -167,7 +179,7 @@ impl PdfViewer {
 
         div().flex_1().min_h_0().relative().child(
             list.px(px(THUMB_SIDE_INSET - 2.0))
-                .py(px(space::SM))
+                .py(px(space::BASE08))
                 .child(div().h(px(top_spacer)))
                 .children(cards)
                 .child(div().h(px(bottom_spacer))),
@@ -179,9 +191,9 @@ impl PdfViewer {
         let empty = |text: &'static str| {
             div()
                 .flex_1()
-                .p(px(space::LG))
-                .text_sm()
-                .text_color(rgb(color::TEXT_MUTED))
+                .p(px(space::BASE12))
+                .text_size(px(text::DEFAULT))
+                .text_color(rgb(color::TEXT_PLACEHOLDER))
                 .child(text)
         };
         let Some(doc) = &self.doc else {
@@ -199,22 +211,17 @@ impl PdfViewer {
                 .id(("outline", i))
                 .flex()
                 .items_center()
-                .gap(px(space::SM))
-                .min_h(px(30.0))
-                .pr(px(space::SM))
-                .pl(px(space::SM + item.depth as f32 * 14.0))
-                .border_l_2()
-                .border_color(if is_current {
-                    rgb(color::ACCENT).into()
-                } else {
-                    rgba(0x00000000)
-                })
-                .text_sm()
-                .text_color(rgb(if is_current { color::TEXT } else { color::TEXT_SECONDARY }))
-                .when(is_current, |el| el.bg(rgba(color::ACCENT_SOFT)))
-                .hover(|s| s.bg(rgb(color::SURFACE_HOVER)).text_color(rgb(color::TEXT)))
+                .gap(px(space::BASE08))
+                .h(px(26.0))
+                .pr(px(space::BASE08))
+                .pl(px(space::BASE08 + item.depth as f32 * 16.0))
+                .rounded(px(radius::SM))
+                .text_size(px(text::DEFAULT))
+                .text_color(rgb(if is_current { color::TEXT } else { color::TEXT_MUTED }))
+                .when(is_current, |el| el.bg(rgb(color::ELEMENT_SELECTED)))
+                .hover(|s| s.bg(rgb(color::ELEMENT_HOVER)).text_color(rgb(color::TEXT)))
                 .when(page.is_some(), |el| {
-                    el.cursor_pointer().active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                    el.cursor_pointer().active(|s| s.bg(rgb(color::ELEMENT_ACTIVE)))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(p) = page {
@@ -226,8 +233,8 @@ impl PdfViewer {
                     el.child(
                         div()
                             .flex_none()
-                            .text_xs()
-                            .text_color(rgb(color::TEXT_MUTED))
+                            .text_size(px(text::SMALL))
+                            .text_color(rgb(color::TEXT_PLACEHOLDER))
                             .child((p + 1).to_string()),
                     )
                 })
@@ -243,10 +250,9 @@ impl PdfViewer {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.outline_scroll_handle)
-                    .p(px(space::SM))
+                    .p(px(space::BASE04))
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
                     .children(items),
             )
             .vertical_scrollbar(&self.outline_scroll_handle)

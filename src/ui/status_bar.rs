@@ -1,14 +1,14 @@
 //! The bottom bar: where the open file lives and how much text is selected on
 //! the left, the shortcuts cheat-sheet on the right. Events go to toasts.
 
-use super::theme::{color, size, space};
+use super::{
+    theme::{color, size, space, text},
+    widgets::icon_button,
+};
 use crate::viewer::{Overlay, PdfViewer};
 use gpui_kit::{
     assets::IconName,
-    component::{
-        Icon, Sizable,
-        button::{Button, ButtonVariants},
-    },
+    component::Sizable,
     prelude::FluentBuilder,
     *,
 };
@@ -33,32 +33,29 @@ impl PdfViewer {
             .h(px(size::STATUS_H))
             .w_full()
             .flex_none()
-            .px(px(space::MD))
+            .px(px(space::BASE06))
             .flex()
             .items_center()
             .justify_between()
-            .bg(rgb(color::CHROME))
+            .bg(rgb(color::BACKGROUND))
             .border_t_1()
-            .border_color(rgb(color::CHROME_BORDER))
-            .text_xs()
-            .text_color(rgb(color::TEXT_SECONDARY))
-            .gap(px(space::LG))
+            .border_color(rgb(color::BORDER))
+            .text_size(px(text::SMALL))
+            .text_color(rgb(color::TEXT_MUTED))
+            .gap(px(space::BASE16))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .pl(px(space::BASE04))
                     .truncate()
-                    .text_color(rgb(color::TEXT_MUTED))
+                    .text_color(rgb(color::TEXT_PLACEHOLDER))
                     .child(location),
             )
             .when_some(selection, |el, s| el.child(div().flex_none().child(s)))
             .child(
-                Button::new("shortcuts")
-                    .ghost()
+                icon_button("shortcuts", IconName::Keyboard, "Keyboard shortcuts (F1)")
                     .xsmall()
-                    .icon(Icon::new(IconName::Keyboard))
-                    .label("Shortcuts")
-                    .tooltip("Keyboard shortcuts (F1)")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.overlay = Some(Overlay::Shortcuts);
                         cx.notify();

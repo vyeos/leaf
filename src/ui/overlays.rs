@@ -1,9 +1,11 @@
-//! Full-window layers: the welcome screen (no document), the drop target, and
-//! modal dialogs (shortcuts, properties, password).
+//! Full-window layers: the welcome page (no document) and modal dialogs
+//! (shortcuts, properties, password). Both follow Zed: the welcome page is
+//! Zed's welcome layout (header, "Get Started" actions with their
+//! keybindings, recent items) and dialogs are Zed's `Modal` surface.
 
 use super::{
-    theme::{color, radius, space},
-    widgets::{caption, icon_button, key_chip},
+    theme::{color, modal_shadow, radius, space, text},
+    widgets::{caption, icon_button, key_binding},
 };
 use crate::viewer::{
     Overlay, PdfViewer,
@@ -20,6 +22,9 @@ use gpui_kit::{
     *,
 };
 
+/// Height of a list row on the welcome page and in dialogs (Zed `ListItem`).
+const ROW_H: f32 = 28.0;
+
 impl PdfViewer {
     /// Shown in place of the document view when nothing is open.
     pub(crate) fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -32,111 +37,55 @@ impl PdfViewer {
             .cloned()
             .collect();
 
-        // Two columns, left-aligned: what to do on the left, where you were on
-        // the right. They wrap into one column when the window is narrow.
-        let column = || div().flex_1().flex_basis(px(280.0)).min_w(px(240.0)).flex().flex_col();
-
-        let intro = column()
-            .gap(px(space::LG))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::SM))
-                    .child(img(crate::assets::LOGO_PATH).size(px(28.0)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(color::TEXT_SECONDARY))
-                            .child("Quire"),
-                    ),
-            )
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(space::BASE12))
+            .child(img(crate::assets::LOGO_PATH).size(px(40.0)))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(space::SM))
                     .child(
                         div()
-                            .text_2xl()
+                            .text_size(px(text::HEADLINE))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(relative(1.15))
-                            .child("Open a PDF to start reading"),
+                            .child("Welcome to Quire"),
                     )
                     .child(
                         div()
-                            .max_w(px(400.0))
-                            .text_sm()
-                            .line_height(relative(1.5))
-                            .text_color(rgb(color::TEXT_SECONDARY))
-                            .child("Drop a file anywhere in this window, or pick one from disk."),
-                    ),
-            )
-            .child(
-                div()
-                    .pt(px(space::XS))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(
-                        Button::new("welcome-open")
-                            .primary()
-                            .large()
-                            .icon(Icon::new(IconName::FolderOpen))
-                            .label("Open PDF…")
-                            .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(space::XS))
-                            .children(keys("Ctrl+O").split('+').map(|k| key_chip(k).text_color(rgb(color::TEXT_SECONDARY)))),
+                            .text_size(px(text::DEFAULT))
+                            .text_color(rgb(color::TEXT_MUTED))
+                            .child("A calm, fast PDF reader"),
                     ),
             );
 
-        let recents = column()
+        let get_started = section("Get Started")
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pb(px(space::SM))
-                    .border_b_1()
-                    .border_color(rgb(color::CHROME_BORDER))
-                    .child(caption("Recent"))
-                    .when(!recent.is_empty(), |el| {
-                        el.child(caption(format!("{}", recent.len())))
-                    }),
+                action_row_tinted("welcome-open", IconName::FolderOpen, color::ACCENT, "Open a PDF…")
+                    .child(key_binding(&keys("Ctrl+O")))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
             )
+            .child(
+                action_row("welcome-shortcuts", IconName::Keyboard, "Keyboard shortcuts")
+                    .child(key_binding("F1"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.overlay = Some(Overlay::Shortcuts);
+                        cx.notify();
+                    })),
+            );
+
+        let recents = section("Recent")
             .when(recent.is_empty(), |el| {
                 el.child(
                     div()
-                        .mt(px(space::MD))
+                        .h(px(ROW_H))
+                        .px(px(space::BASE08))
                         .flex()
-                        .items_start()
-                        .gap(px(space::MD))
-                        .p(px(space::LG))
-                        .rounded(px(radius::LG))
-                        .bg(rgb(color::SURFACE))
-                        .child(
-                            Icon::new(IconName::FileText)
-                                .text_color(rgb(color::TEXT_MUTED)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(div().text_sm().child("Nothing here yet"))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .line_height(relative(1.5))
-                                        .text_color(rgb(color::TEXT_MUTED))
-                                        .child("Files you open appear here, so you can pick up where you left off."),
-                                ),
-                        ),
+                        .items_center()
+                        .text_size(px(text::DEFAULT))
+                        .text_color(rgb(color::TEXT_PLACEHOLDER))
+                        .child("Files you open will appear here."),
                 )
             })
             .children(recent.into_iter().enumerate().map(|(i, path)| {
@@ -148,41 +97,20 @@ impl PdfViewer {
                     .parent()
                     .map(|d| d.display().to_string())
                     .unwrap_or_default();
-                div()
-                    .id(("recent", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .px(px(space::SM))
-                    .py(px(space::SM))
-                    .mx(px(-space::SM))
-                    .rounded(px(radius::MD))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(color::SURFACE_HOVER)))
-                    .active(|s| s.bg(rgb(color::SURFACE_ACTIVE)))
+                action_row(("recent", i), IconName::FileText, name)
+                    .child(
+                        div()
+                            .flex_shrink(1.0)
+                            .min_w_0()
+                            .max_w(relative(0.55))
+                            .text_size(px(text::SMALL))
+                            .text_color(rgb(color::TEXT_PLACEHOLDER))
+                            .truncate()
+                            .child(dir),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_path(path.clone(), None, window, cx)
                     }))
-                    .child(
-                        Icon::new(IconName::FileText)
-                            .small()
-                            .flex_none()
-                            .text_color(rgb(color::TEXT_MUTED)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_sm().truncate().child(name))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(color::TEXT_MUTED))
-                                    .truncate()
-                                    .child(dir),
-                            ),
-                    )
             }));
 
         div()
@@ -190,32 +118,38 @@ impl PdfViewer {
             .flex_1()
             .h_full()
             .overflow_y_scroll()
-            .bg(rgb(color::CANVAS))
+            .bg(rgb(color::EDITOR))
             .flex()
             .items_center()
             .justify_center()
-            .p(px(space::XXL))
+            .p(px(space::BASE32))
             .child(
                 div()
                     .w_full()
-                    .max_w(px(760.0))
+                    .max_w(px(440.0))
                     .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_x(px(space::XXL * 2.0))
-                    .gap_y(px(space::XXL))
-                    .child(intro)
-                    .child(recents),
+                    .flex_col()
+                    .gap(px(space::BASE32))
+                    .child(header)
+                    .child(get_started)
+                    .child(recents)
+                    .child(
+                        div()
+                            .px(px(space::BASE08))
+                            .text_size(px(text::SMALL))
+                            .text_color(rgb(color::TEXT_PLACEHOLDER))
+                            .child("Tip: drop a PDF anywhere in this window to open it."),
+                    ),
             )
     }
 
     pub(crate) fn render_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let overlay = self.overlay.clone()?;
         let (title, body): (&str, AnyElement) = match &overlay {
-            Overlay::Shortcuts => ("Keyboard shortcuts", shortcuts_body().into_any_element()),
-            Overlay::Properties(rows) => ("Document properties", properties_body(rows).into_any_element()),
+            Overlay::Shortcuts => ("Keyboard Shortcuts", shortcuts_body().into_any_element()),
+            Overlay::Properties(rows) => ("Document Properties", properties_body(rows).into_any_element()),
             Overlay::Password { error, .. } => (
-                "Password required",
+                "Password Required",
                 self.password_body(error.clone(), cx).into_any_element(),
             ),
         };
@@ -226,32 +160,45 @@ impl PdfViewer {
         div()
             .flex()
             .flex_col()
-            .gap(px(space::MD))
+            .gap(px(space::BASE08))
             .child(
                 div()
-                    .text_sm()
-                    .text_color(rgb(color::TEXT_SECONDARY))
+                    .text_size(px(text::DEFAULT))
+                    .text_color(rgb(color::TEXT_MUTED))
                     .child("This PDF is protected. Enter its password to open it."),
             )
             .child(Input::new(&self.password_input).mask_toggle())
             .when_some(error, |el, error| {
-                el.child(div().text_sm().text_color(rgb(color::DANGER_TEXT)).child(error))
+                el.child(
+                    div()
+                        .text_size(px(text::SMALL))
+                        .text_color(rgb(color::ERROR))
+                        .child(error),
+                )
             })
+            // Zed's modal footer: a rule, then the actions on the right.
             .child(
                 div()
+                    .mt(px(space::BASE04))
+                    .mx(px(-space::BASE12))
+                    .px(px(space::BASE12))
+                    .pt(px(space::BASE08))
+                    .border_t_1()
+                    .border_color(rgb(color::BORDER_VARIANT))
                     .flex()
                     .justify_end()
-                    .gap(px(space::SM))
+                    .gap(px(space::BASE04))
                     .child(
                         Button::new("password-cancel")
                             .ghost()
+                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
                     )
                     .child(
                         Button::new("password-open")
                             .primary()
-                            .icon(Icon::new(IconName::Lock))
+                            .small()
                             .label("Open")
                             .on_click(cx.listener(|this, _, window, cx| this.submit_password(window, cx))),
                     ),
@@ -259,6 +206,63 @@ impl PdfViewer {
     }
 }
 
+/// A titled group on the welcome page: Zed's small muted label followed by a
+/// rule that runs to the right edge, then the rows.
+fn section(title: &'static str) -> Div {
+    div().flex().flex_col().gap(px(space::BASE02)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(space::BASE08))
+            .px(px(space::BASE08))
+            .pb(px(space::BASE04))
+            .child(caption(title))
+            .child(div().flex_1().h(px(1.0)).bg(rgb(color::BORDER_VARIANT))),
+    )
+}
+
+/// A clickable row in Zed's `ListItem` style: muted icon, label, then
+/// whatever is pushed after it (a keybinding, a path) at the right.
+fn action_row(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Stateful<Div> {
+    action_row_tinted(id, icon, color::TEXT_MUTED, label)
+}
+
+/// [`action_row`] with its icon in a given colour (the accent marks the main action).
+fn action_row_tinted(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    icon_color: u32,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(ROW_H))
+        .px(px(space::BASE08))
+        .flex()
+        .items_center()
+        .gap(px(space::BASE08))
+        .rounded(px(radius::SM))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(color::ELEMENT_HOVER)))
+        .active(|s| s.bg(rgb(color::ELEMENT_ACTIVE)))
+        .child(
+            Icon::new(icon)
+                .small()
+                .flex_none()
+                .text_color(rgb(icon_color)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(text::DEFAULT))
+                .child(label.into()),
+        )
+}
+
+/// Zed's `Modal`: an elevated surface with a header (title, close button),
+/// a body, and no dimming behind it.
 fn modal(title: &str, body: AnyElement, cx: &mut Context<PdfViewer>) -> impl IntoElement {
     div()
         .id("modal-scrim")
@@ -280,32 +284,36 @@ fn modal(title: &str, body: AnyElement, cx: &mut Context<PdfViewer>) -> impl Int
                 .flex()
                 .flex_col()
                 .rounded(px(radius::LG))
-                .bg(rgb(color::ELEVATED))
+                .bg(rgb(color::ELEVATED_SURFACE))
                 .border_1()
-                .border_color(rgb(color::CHROME_BORDER))
-                .shadow(super::theme::float_shadow())
+                .border_color(rgb(color::BORDER_VARIANT))
+                .shadow(modal_shadow())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .pl(px(space::LG))
-                        .pr(px(space::SM))
-                        .py(px(space::SM))
-                        .border_b_1()
-                        .border_color(rgb(color::CHROME_BORDER))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
+                        .pl(px(space::BASE12))
+                        .pr(px(space::BASE08))
+                        .pt(px(space::BASE08))
+                        .pb(px(space::BASE04))
+                        .child(
+                            div()
+                                .text_size(px(text::DEFAULT))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title.to_string()),
+                        )
                         .child(
                             icon_button("modal-close", IconName::X, "Close (Esc)")
-                                .small()
                                 .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
                         ),
                 )
                 .child(
                     div()
                         .id("modal-body")
-                        .p(px(space::LG))
+                        .px(px(space::BASE12))
+                        .pb(px(space::BASE12))
                         .overflow_y_scroll()
                         .child(body),
                 ),
@@ -313,19 +321,20 @@ fn modal(title: &str, body: AnyElement, cx: &mut Context<PdfViewer>) -> impl Int
 }
 
 fn shortcuts_body() -> impl IntoElement {
-    div().flex().flex_col().gap(px(space::SM)).children(SHORTCUTS.iter().map(|(combo, action)| {
+    div().flex().flex_col().children(SHORTCUTS.iter().map(|(combo, action)| {
         div()
+            .h(px(ROW_H))
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(space::LG))
-            .child(div().text_sm().text_color(rgb(color::TEXT_SECONDARY)).child(*action))
+            .gap(px(space::BASE16))
             .child(
                 div()
-                    .flex()
-                    .gap(px(space::XS))
-                    .children(keys(combo).split(" / ").map(key_chip)),
+                    .text_size(px(text::DEFAULT))
+                    .text_color(rgb(color::TEXT_MUTED))
+                    .child(*action),
             )
+            .child(key_binding(&keys(combo)))
     }))
 }
 
@@ -333,19 +342,26 @@ fn properties_body(rows: &[(&'static str, String)]) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(space::SM))
+        .gap(px(space::BASE06))
         .children(rows.iter().map(|(label, value)| {
             div()
                 .flex()
-                .gap(px(space::LG))
+                .items_baseline()
+                .gap(px(space::BASE16))
                 .child(
                     div()
                         .w(px(100.0))
                         .flex_none()
-                        .text_sm()
-                        .text_color(rgb(color::TEXT_MUTED))
+                        .text_size(px(text::SMALL))
+                        .text_color(rgb(color::TEXT_PLACEHOLDER))
                         .child(*label),
                 )
-                .child(div().flex_1().min_w_0().text_sm().child(value.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(text::DEFAULT))
+                        .child(value.clone()),
+                )
         }))
 }

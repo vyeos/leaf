@@ -60,7 +60,7 @@ impl Render for PdfViewer {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(color::CHROME))
+            .bg(rgb(color::BACKGROUND))
             .text_color(rgb(color::TEXT))
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
             // Drags that started on a page or the sidebar edge keep working

@@ -122,7 +122,8 @@ impl PdfViewer {
         let win = window.viewport_size();
         let sidebar = if self.sidebar_open { self.sidebar_width } else { 0.0 };
         let w = f32::from(win.width) - sidebar;
-        let h = f32::from(win.height) - size::TOOLBAR_H - size::STATUS_H;
+        let find_bar = if self.search_open { size::FIND_BAR_H } else { 0.0 };
+        let h = f32::from(win.height) - size::TOOLBAR_H - size::STATUS_H - find_bar;
         self.viewport = (w.max(100.0), h.max(100.0));
     }
 

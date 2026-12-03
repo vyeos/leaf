@@ -45,12 +45,13 @@ impl PdfViewer {
             )
             .children(pages);
 
-        div()
+        // Like Zed's editor pane: the find bar docks as a toolbar row on top,
+        // the scrollable pages fill the rest.
+        let pages_area = div()
             .relative()
             .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(rgb(color::CANVAS))
+            .min_h_0()
+            .w_full()
             .child(
                 div()
                     .id("page-scroll")
@@ -89,8 +90,17 @@ impl PdfViewer {
                 )
                 .absolute()
                 .size_full(),
-            )
+            );
+
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(color::EDITOR))
             .when(self.search_open, |el| el.child(self.render_find_bar(cx)))
+            .child(pages_area)
     }
 
     fn render_page(
@@ -110,7 +120,7 @@ impl PdfViewer {
             color::SKELETON_ON_LIGHT
         };
         let shadow = |alpha: f32| {
-            let mut c = super::theme::hsla(color::SHADOW);
+            let mut c = super::theme::hsla(0x000000);
             c.a = alpha;
             c
         };

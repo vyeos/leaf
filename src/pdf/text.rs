@@ -165,8 +165,12 @@ pub fn load_outline(doc: &PdfDocument) -> Vec<OutlineItem> {
 
     let _guard = PDFIUM_MUTEX.lock().unwrap();
     let mut out = Vec::new();
+    // `root()` is the first top-level bookmark. `iter_siblings()` skips the
+    // bookmark it is called on, so walk the root itself first.
     if let Some(root) = doc.bookmarks().root() {
-        for top in root.iter_siblings() {
+        let rest = root.iter_siblings();
+        walk(root, 0, &mut out);
+        for top in rest {
             walk(top, 0, &mut out);
         }
     }
