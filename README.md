@@ -5,6 +5,10 @@
 A calm, fast PDF reader for the desktop, written in Rust with GPUI and PDFium.
 Runs on Windows, macOS and Linux.
 
+<p align="center">
+  <img src="docs/screenshots/reading.png" alt="Quire showing a document, with page thumbnails in the sidebar and the current page outlined in orange" width="900">
+</p>
+
 ## Features
 
 | Feature | Details |
@@ -19,6 +23,14 @@ Runs on Windows, macOS and Linux.
 
 On macOS, Ctrl is ⌘ throughout. Full screen is ⌃⌘F, first/last page is ⌘↑/⌘↓,
 and ⌘Q quits.
+
+| Find, outline and dark pages | Welcome page |
+| --- | --- |
+| <img src="docs/screenshots/find-dark.png" alt="The find bar docked above a dark page, with matches highlighted and the document outline in the sidebar" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page with Get Started actions, their shortcuts, and recent files" width="440"> |
+
+The interface follows [Zed](https://zed.dev)'s design system: its One Dark
+palette, spacing, type sizes, tab bar and docked search, with Quire's orange
+as the accent.
 
 ## Building from source
 
@@ -323,7 +335,8 @@ src/
   platform.rs   app icon, macOS menu bar and Quit
   pdf/          PDFium: loading, opening, rendering, text, background render worker
   viewer/       viewer state and behaviour, one file per feature
-  ui/           drawing, one file per window region; theme.rs holds design tokens
+  ui/           drawing, one file per window region; theme.rs holds the design
+                tokens (Zed's One Dark, with an orange accent)
   settings.rs   state remembered between runs
   assets.rs     embedded icons and logo
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
@@ -331,6 +344,7 @@ assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 used on macOS and Linux). icon-512.png is the same icon as a
                 PNG, for the macOS app bundle the README builds
 assets/linux/   quire.desktop launcher entry
+docs/           screenshots used in this README
 ```
 
 ## Licenses
