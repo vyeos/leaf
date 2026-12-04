@@ -55,11 +55,11 @@ impl Render for PdfViewer {
             .flex()
             .flex_1()
             .min_h_0()
-            .when(self.sidebar_open, |el| el.child(self.render_sidebar(cx)))
+            .when(self.sidebar_open && self.has_document(), |el| el.child(self.render_sidebar(cx)))
             .child(if self.has_document() {
                 self.render_document_view(&layout, &visible, cx).into_any_element()
             } else {
-                self.render_stage_state(cx).into_any_element()
+                self.render_stage_state(window, cx).into_any_element()
             })
             .when_some(self.osd.clone(), |d, text| d.child(widgets::osd(text, self.osd_gen)))
             // Drop a PDF anywhere to open it. The ring is drawn over the content

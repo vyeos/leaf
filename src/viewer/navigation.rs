@@ -139,6 +139,10 @@ impl PdfViewer {
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        // With nothing open there is nothing to list, so the sidebar stays hidden.
+        if !self.has_document() {
+            return;
+        }
         self.sidebar_open = !self.sidebar_open;
         if self.sidebar_open {
             self.reveal_thumbnail(self.current_page);

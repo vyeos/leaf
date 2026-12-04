@@ -170,7 +170,7 @@ tabs, the current one underlined in the accent. Thumbnails carry their page
 number in a mono pill at the bottom right (accent on the current page) and,
 while searching, a magnifier and the number of results on that page at the
 top right. The current outline entry is in the accent. Drag the right edge to
-resize.
+resize. It only shows while a document is open.
 
 **Find bar** (`src/ui/find_bar.rs`): docked above the pages, not over them:
 the query, an "Aa" chip for match case, previous and next, the count ("1 of
@@ -208,8 +208,11 @@ ring is an overlay, so it takes no room when nothing is being dragged.
 - **Empty** (nothing open), placed 9% from the left: "NO DOCUMENT" in the
   accent, "Open a PDF to read it", one sentence, a primary "Open file" button
   with its shortcut and a ghost "Shortcuts" button, then up to six recent
-  files (name, then folder in faint mono). A large faint page outline sits to
-  the right.
+  files, one line each: the name, then the folder in faint mono. A line too
+  long for the column ends in "…", the folder first, and the full path shows
+  on hover. A large faint page outline sits to the right, level with the
+  text, and is left out when the window is too narrow for both. The sidebar
+  is hidden until a document is open.
 - **Loading**: the loading line, with the previous page image or a skeleton
   underneath.
 - **Error** (a file that won't open), same placement: an alert icon and

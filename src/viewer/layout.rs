@@ -120,7 +120,7 @@ impl PdfViewer {
 
     pub(crate) fn update_viewport(&mut self, window: &Window) {
         let win = window.viewport_size();
-        let sidebar = if self.sidebar_open { self.sidebar_width } else { 0.0 };
+        let sidebar = if self.sidebar_open && self.doc.is_some() { self.sidebar_width } else { 0.0 };
         let w = f32::from(win.width) - sidebar;
         let find_bar = if self.search_open { size::HEADER_H } else { 0.0 };
         // The title bar is hidden in full screen.

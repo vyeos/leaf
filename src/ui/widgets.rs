@@ -208,6 +208,39 @@ impl Render for Tip {
     }
 }
 
+/// A file path in a tooltip: mono, wrapped at a readable width so a long path
+/// stays inside the window.
+struct PathTip {
+    path: SharedString,
+}
+
+impl Render for PathTip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(420.))
+            .px(px(8.))
+            .py(px(5.))
+            .bg(theme::elevated())
+            .border_1()
+            .border_color(theme::border_strong())
+            .rounded(px(3.))
+            .font_family(MONO_FONT)
+            .text_size(px(11.))
+            .line_height(px(16.))
+            .text_color(theme::text())
+            .child(self.path.clone())
+    }
+}
+
+/// Tooltip showing a full file path.
+pub fn path_tip(path: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let path = path.into();
+    move |_, cx| {
+        let tip = PathTip { path: path.clone() };
+        cx.new(|_| tip).into()
+    }
+}
+
 /// Tooltip naming an action and its shortcut.
 pub fn tip(label: impl Into<SharedString>, key: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let label = label.into();

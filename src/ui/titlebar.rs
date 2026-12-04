@@ -3,7 +3,7 @@
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{brand_mark, icon_button, tip};
+use super::widgets::{brand_mark, icon_button, path_tip, tip};
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::document::format_bytes;
@@ -131,7 +131,7 @@ impl PdfViewer {
             .text_color(if path.is_some() { theme::text() } else { theme::text_faint() })
             .child(name)
             // The full path, for telling apart files with the same name.
-            .when_some(path, |d, path| d.occlude().tooltip(tip(path, None)))
+            .when_some(path, |d, path| d.occlude().tooltip(path_tip(path)))
     }
 
     /// "214 pages  ·  2.4 MB  ·  Locked"
