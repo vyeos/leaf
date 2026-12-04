@@ -194,5 +194,6 @@ git push origin v0.1.0
 Bump `version` in `Cargo.toml` first. To check the installers without publishing,
 run the workflow by hand from the Actions tab; the files are kept as workflow
 artifacts. To change the PDFium build, update
-`PDFIUM_VERSION` in the workflow, the links on this page and the
-`pdfium-render` version together.
+`PDFIUM_VERSION` in both workflows (`release.yml` and `ci.yml`), the links on
+this page and the `pdfium-render` version together. The whole process, and
+what to try by hand before tagging, is in [docs/RELEASE.md](docs/RELEASE.md).

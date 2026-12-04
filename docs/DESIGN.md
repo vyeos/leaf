@@ -1,0 +1,240 @@
+# Design
+
+How Quire looks and why. Quire follows the same house design as
+[Glint](https://github.com/vyeos/glint/blob/main/docs/DESIGN.md), the image
+viewer, and [Ember](https://github.com/vyeos/ember/blob/main/docs/DESIGN.md),
+the video player. It changes only the parts marked as per-app (the accent
+and the brand mark) and adds what a document needs: the page tones, the
+sidebar and the find bar. This copy describes the rules as Quire uses them.
+
+## Principles
+
+1. **The pages are the interface.** The window is mostly the document.
+   Chrome sits in two thin bars, top and bottom, with an optional sidebar on
+   the left, and the title bar disappears in full screen.
+2. **Small and quiet.** 16 px icons in 30 px hit areas, 14 px text. Nothing
+   competes with the page for attention. One accent color, used sparingly.
+3. **Made, not generated.** No stock icon set, no system font, no default
+   radius, no component library. The fonts are bundled and the icons are
+   drawn for the app.
+4. **Hardware, not web.** Think camera menus and broadcast gear: narrow type,
+   thin lines, square corners, numbers in a mono with a fixed width. No
+   gradients, glows, glass or bouncy motion.
+5. **Everything has a key.** Every action has a shortcut. Tooltips and menu
+   rows name it, and `?` opens the full list.
+6. **One self-contained binary**, plus PDFium beside it. Icons and fonts are
+   compiled in, so Quire looks the same on every machine and needs no
+   installed fonts.
+7. **The page keeps its own look.** Only the chrome follows the house. Pages
+   are shown in the reader's chosen tone (light, dark or sepia) and never
+   take on the chrome's colors.
+
+## Type
+
+| Role | Face | Size | Notes |
+| --- | --- | --- | --- |
+| Interface text | Barlow Semi Condensed | 14 px | Regular. Medium on buttons, SemiBold for headings and dialog titles. |
+| Numbers, file details, keys | Azeret Mono | 11–12 px | Page count, file size, zoom, page numbers, result counts, keyboard keys. |
+| Small labels | Barlow Semi Condensed | 12 px SemiBold, capitals, tracked | "PAGES", "OUTLINE", "NO DOCUMENT", menu and panel group headings. |
+| Headline | Barlow Semi Condensed | 22–28 px SemiBold | At most one per screen (empty and error states). |
+
+- Both fonts are under the SIL Open Font License, bundled in `assets/fonts`
+  with their licenses and registered at startup with
+  `cx.text_system().add_fonts(...)` (see `src/assets.rs` and `src/main.rs`).
+- **Windows quirk:** DirectWrite lists the semi-condensed cut under the
+  family "Barlow" with a narrower stretch, and GPUI looks fonts up at normal
+  stretch. Quire asks for `"Barlow"` on Windows and `"Barlow Semi Condensed"`
+  elsewhere (see `src/theme.rs`).
+- GPUI has no letter spacing, so tracked capitals are built letter by letter
+  (`label()` in `src/ui/widgets.rs`: 1.5 px between letters, 6 px between
+  words).
+- Sentence case everywhere except small labels. Short, plain copy: "Open a
+  PDF to read it". Error messages say what happened and stop.
+
+## Icons
+
+Drawn for the app in a hairline style, in `assets/icons`, and compiled in by
+`src/assets.rs` (a test there checks the rules below).
+
+- 24 × 24 view box, shown at 16 px.
+- `stroke-width="1.5"`, `stroke-linecap="square"`, `stroke-linejoin="miter"`,
+  `fill="none"`. Corners are sharp. Curves only where the object is round
+  (the magnifier, the open book of the view menu).
+- The large page outline on the empty screen (`document.svg`) has a 0.5
+  stroke, so it stays a hairline at 240 px.
+- Colors come from the element (`text_color`), never from the SVG.
+- The window caption buttons (minimize, maximize, close) are thinner still
+  (1 px) and follow the platform's look.
+- The brand mark (`quire.svg`, a page with a folded corner) is the one filled
+  icon, drawn at 15 px in the accent.
+
+## Color
+
+Cool charcoal surfaces shared with Glint and Ember, and Quire's amber accent.
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| stage | `#111317` | Behind the pages |
+| chrome | `#1d2026` | Title bar, control bar, sidebar, find bar |
+| elevated | `#262a32` | Menus, dialogs, the shortcuts panel, tooltips |
+| border | `#30353e` | Bar edges, dividers |
+| border strong | `#3d434e` | Button, input, menu and key outlines |
+| hover | `#2a2e36` | Hover fill |
+| active | `#343a44` | Pressed or open fill |
+| text | `#dce0e5` | Main text |
+| text muted | `#a2a8b5` | Secondary text, idle icons |
+| text faint | `#6b7280` | Details, separators, hints |
+| scrim | stage at 90% | Behind dialogs and the shortcuts panel; page-number pills |
+| **accent** | `#e5a34b` | Current page, selected tab, ticks in menus, focused input, primary button, labels. **Per app.** |
+| accent hover | `#edb365` | |
+| accent subtle | accent at 14% | Current thumbnail and outline row, drop target fill |
+| on accent | `#1a1409` | Text on the accent: a near-black tinted toward it |
+| danger | `#c42b1c` | Close button hover only |
+
+**The accent marks state** ("this is the current page", "this is selected",
+"you are typing here"). Never decoration.
+
+### On the page
+
+These are drawn over the page image, so they are chosen to read on all three
+paper tones rather than on the chrome:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| Light paper | `#ffffff` | Light tone |
+| Dark paper | `#1f1f22` | Dark tone: brightness inverted with hue kept, squeezed between `#1f1f1f` and `#dcdcdc` to cut glare |
+| Sepia paper | `#f4ecd8` | Sepia tone: page pixels multiplied by the paper color |
+| selection | `#74ade8` at 24% | Selected text |
+| match | `#ffd54a` at 35% | Find results: a highlighter yellow, apart from the accent |
+| current match | `#ff8a00` at 65%, edge `#d39136` | The result Enter moves to |
+| skeleton | text or stage at 8% | Line placeholders on a page that hasn't rendered yet |
+
+## Shape and spacing
+
+- **The main window keeps the system's corner radius.** No outer frame.
+- Everything inside is nearly square:
+
+  | Element | Radius |
+  | --- | --- |
+  | Menus, dialogs, the shortcuts panel | 4 px |
+  | Buttons, inputs, tooltips, on-screen messages | 3 px |
+  | Chips, menu rows, thumbnails, page pills, keyboard keys | 2 px |
+
+- Title bar 34 px (38 px on macOS, for the traffic lights). Control bar 44 px.
+  The sidebar's tab strip and the find bar share one height, 40 px, so their
+  bottom rules line up. Icon buttons 30 × 30 with a 16 px icon. Primary and
+  ghost buttons 32 px tall with 12 px side padding. Inputs 26 px in the bars,
+  32 px in dialogs.
+- Spacing steps: 2, 4, 6, 8, 10, 12, 16 px.
+- One shadow, only for things that float (menus, dialogs, the shortcuts
+  panel): 24 px blur, 8 px down, dark and soft. Pages have their own paper
+  shadow so they sit on the stage.
+
+## The window
+
+```text
++- mark  file name  4 pages . 3 KB ---------- open  ?   _  []  x -+  title bar
+| PAGES  OUTLINE | find [query        ] Aa  up down  1 of 4     x |  tabs, find bar
+| +---------+    |                                                |
+| |  page 1 |    |            the pages, on the stage             |
+| +---------+    |                                                |
++----------------+------------------------------------------------+
+| side  < [1] / 4 >  find    3 characters selected   - 112% +  view more full |
++-----------------------------------------------------------------+  control bar
+```
+
+**Title bar: drawn by Quire.** The window has a transparent system title bar
+and Quire draws its own in the chrome color (`src/ui/titlebar.rs`):
+
+- Windows: the caption buttons are hit-test areas (`window_control_area`)
+  that the system treats as native, so snapping and the maximize flyout work.
+- macOS: the system's traffic lights sit over the bar, with 80 px left free.
+- Linux: Quire asks for server-side decorations. Where the compositor refuses
+  (GNOME on Wayland), it draws the caption buttons and starts window moves
+  itself.
+- Contents: the brand mark, the file name (the full path in its tooltip), the
+  details in mono (page count, size, "Locked" for a password-protected file),
+  then Open and the shortcuts button.
+- Focus lives in the reading area, never on the window root: GPUI treats a
+  mouse-down inside a focusable element as handled, which on Windows would
+  stop the title bar from dragging the window.
+
+**Control bar** (`src/ui/bars.rs`): the sidebar toggle; previous page, the
+page box, the page count and next page; find. In the middle, the selection
+size in faint mono. On the right: zoom out, the zoom menu (showing the
+percentage), zoom in; the view menu (page layout and reading tone); the
+more menu (copy, save a copy, properties); full screen.
+
+**Sidebar** (`src/ui/sidebar.rs`): Pages and Outline as tracked-capital
+tabs, the current one underlined in the accent. Thumbnails carry their page
+number in a mono pill at the bottom right (accent on the current page) and,
+while searching, a magnifier and the number of results on that page at the
+top right. The current outline entry is in the accent. Drag the right edge to
+resize.
+
+**Find bar** (`src/ui/find_bar.rs`): docked above the pages, not over them:
+the query, an "Aa" chip for match case, previous and next, the count ("1 of
+4", or "No results" in the accent), and close.
+
+**Menus** (`src/ui/menu.rs`) open above the control that opened them, in an
+elevated panel. The current choice has an accent tick; shortcuts sit on the
+right in faint mono. One is open at a time; Esc or a click anywhere else
+closes it, and the button's tooltip is hidden while its menu is open.
+
+**The shortcuts panel** (`?` or F1, `src/ui/help.rs`) slides over the
+content from the right edge with a scrim behind, grouped into Document, Pages
+and View. **Dialogs** (properties, password) are centered over a scrim, with
+a 44 px header and a close button.
+
+**Full screen:** the title bar hides and the pages take its room. (Glint and
+Ember also float and fade their bars; Quire keeps its control bar, which
+holds the page box.)
+
+**Drag and drop:** dropping a PDF anywhere opens it. While dragging, an
+accent ring and the subtle accent fill are drawn over the content area. The
+ring is an overlay, so it takes no room when nothing is being dragged.
+
+## Motion
+
+- Short and functional: on-screen messages appear and fade (1.6 s, errors
+  4.5 s).
+- Hover is instant (color only). No scaling, sliding or bouncing.
+- One indeterminate loading line along the top of the pages while pages are
+  rendering or a search runs. Whatever is ready stays visible underneath, and
+  a page that isn't ready shows its skeleton lines in the page tone.
+
+## States
+
+- **Empty** (nothing open), placed 9% from the left: "NO DOCUMENT" in the
+  accent, "Open a PDF to read it", one sentence, a primary "Open file" button
+  with its shortcut and a ghost "Shortcuts" button, then up to six recent
+  files (name, then folder in faint mono). A large faint page outline sits to
+  the right.
+- **Loading**: the loading line, with the previous page image or a skeleton
+  underneath.
+- **Error** (a file that won't open), same placement: an alert icon and
+  "CAN'T OPEN THIS FILE" in the accent, the file name as the headline, the
+  reason, "Open another file" and "Back". With a document already open, the
+  error is an on-screen message instead and the document stays.
+- **Working**: the selection size in the control bar, result counts in the
+  find bar and on thumbnails, and on-screen messages for copy and save.
+
+## Building blocks
+
+In `src/ui/widgets.rs` unless noted, copied from Glint:
+
+| Widget | What it is |
+| --- | --- |
+| `icon_button` | 30 px square, 16 px icon, muted; accent when on; 35% opacity when disabled |
+| `primary_button` | Accent fill, icon, label, shortcut in the on-accent color at 60% |
+| `ghost_button` | Strong-border outline, label, shortcut in faint mono |
+| `chip` | Mono label; accent text on the subtle fill when on ("Aa") |
+| `kbd` | A key: mono 11 px on chrome, strong border, 2 px radius |
+| `label` | Tracked capitals |
+| `tip` | Tooltip: label plus its `kbd` |
+| `osd` | On-screen message, top-left of the content, mono, scrim behind |
+| `loading_line` | The indeterminate line |
+| `brand_mark` | Quire's mark, 15 px, in the accent |
+| `TextInput` (`ui/input.rs`) | GPUI's text-input example, ported: selection, clipboard, IME, masking for passwords |
+| `menu::panel` / `menu::row` (`ui/menu.rs`) | Menu surface and a row with a tick column and its shortcut |
+| `scrollbar` (`ui/scrollbar.rs`) | 6 px thumb in a 10 px hit area; drag it or press the track |

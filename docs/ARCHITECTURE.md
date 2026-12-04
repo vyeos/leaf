@@ -1,0 +1,220 @@
+# Architecture
+
+How Quire is built, and what keeps it fast. Quire follows the same house
+architecture as [Glint](https://github.com/vyeos/glint/blob/main/docs/ARCHITECTURE.md)
+and [Ember](https://github.com/vyeos/ember/blob/main/docs/ARCHITECTURE.md);
+this copy describes it as Quire uses it, with what is specific to a PDF
+reader: PDFium, its render worker, and rendering at fixed zoom levels.
+
+| | Quire |
+| --- | --- |
+| Engine | PDFium, a C++ library loaded at run time through `pdfium-render` |
+| Engine runs on | One worker thread for page images (PDFium isn't thread-safe); text and search on the UI thread, under the same lock |
+| Work per file | Render pages on demand, per zoom level, plus thumbnails |
+| What reaches the GPU | One BGRA image per visible page and zoom level, and one per thumbnail |
+| UI library | Plain GPUI |
+| Code layout | `pdf/` engine, `viewer/` by concern, `ui/` by region |
+
+## Stack
+
+- **Rust 2024 edition, GPUI `0.2.2`** from crates.io, and no component
+  library. The pieces a kit would give (text input, menus, scroll bars,
+  buttons, notifications) are small house versions in `src/ui/`.
+- **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
+  "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
+  for PDFium, `rfd` for the native open and save dialogs, and
+  `unicode-segmentation` for the text input's cursor movement.
+- **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
+  document, render a page to an image, extract characters and text, search,
+  read the outline and properties.
+
+## Code layout
+
+```text
+Cargo.toml        version, dependencies, the release profile, patches
+build.rs          renders the logo SVGs into the app icon (see RELEASE.md)
+src/
+  main.rs         window options, fonts, key bindings, "Open with" events
+  pdf/            the engine: no UI, everything that talks to PDFium
+    engine.rs       finding and loading PDFium, opening documents, page sizes, properties
+    render.rs       a page to a BGRA image, with the reading tones applied
+    text.rs         character boxes, search, page text, the outline
+    worker.rs       the render thread, its request list and wake-up signal
+  viewer/         state and behaviour, each file adding methods to the view
+    mod.rs          the state struct and its types
+    keyboard.rs     actions, key bindings, the shortcut list for `?`, the page box
+    document.rs     opening, passwords, errors, save a copy, properties
+    rendering.rs    zoom levels, the image caches, what to ask the worker for
+    layout.rs       where every page and thumbnail sits; the viewport
+    navigation.rs   pages, scrolling, the sidebar
+    zoom.rs         zoom modes and steps, zooming at the pointer
+    search.rs       the find bar's behaviour
+    selection.rs    text selection and copying
+    persistence.rs  saving remembered state, debounced
+  ui/             drawing, one file per window region
+    mod.rs          `impl Render`, per-frame bookkeeping
+    titlebar.rs     the title bar and caption buttons
+    bars.rs         the control bar and its menus
+    sidebar.rs      thumbnails and the outline
+    document_view.rs the pages, their highlights and scroll bars
+    find_bar.rs     the find bar
+    stage.rs        the empty and error states
+    help.rs         the `?` shortcuts panel
+    overlays.rs     dialogs: properties, password
+    widgets.rs      the building blocks from DESIGN.md
+    input.rs        the text input (GPUI's example, ported)
+    menu.rs         menu panels and rows
+    scrollbar.rs    the scroll bars
+  theme.rs        colors, fonts and sizes
+  platform.rs     app id, macOS menu and Dock icon, file URLs to paths
+  settings.rs     remembered state: recent files, per-document page and zoom
+  assets.rs       icons and fonts compiled into the binary
+docs/             DESIGN.md, ARCHITECTURE.md, RELEASE.md
+```
+
+Rules that keep it navigable:
+
+- **The engine knows nothing about the UI.** `pdf/` takes documents and
+  parameters and returns plain data (images, rectangles, strings).
+- **Behaviour in `viewer/`, drawing in `ui/`.** Fields are `pub(crate)` so
+  `ui/` can read them; only `viewer/` changes them. To add a feature: state on
+  the view in `viewer/mod.rs`, behaviour in the `viewer/` file for its
+  concern, drawing in the `ui/` file for its region.
+- **Split before a file passes about 600 lines.** `ui/input.rs` (700 lines)
+  is the exception: it is GPUI's own example in one piece, kept close to the
+  original so fixes upstream are easy to bring over.
+- **Key bindings use GPUI actions and key contexts** (`viewer/keyboard.rs`),
+  not raw key handlers. Three contexts:
+  - `Viewer` on the window root: Ctrl / Cmd shortcuts and function keys.
+  - `Reader` on the focused reading area (the pages, or the empty state):
+    plain keys such as the arrows, Space and `?`. The text boxes are outside
+    it, so typing in them is never taken for a shortcut.
+  - `Dialog` replaces `Viewer` while a dialog is open, with only Esc bound.
+
+  The text input has its own `TextInput` context (`ui/input.rs`), which sits
+  deeper and so wins for keys it binds, such as Ctrl C.
+
+## PDFium and the render worker
+
+**Loading.** PDFium is a shared library shipped next to the binary, loaded
+once on first use (`pdf/engine.rs`). It is looked for relative to the
+executable, never the working folder:
+
+1. `QUIRE_PDFIUM_DIR`, if set (CI uses this);
+2. the executable's folder and up to three above it (covers `cargo run`, where
+   the library sits in the project folder);
+3. `../Frameworks` and `../Resources` inside a macOS `.app`;
+4. `../lib` and `../lib/quire` for a Linux install;
+5. the current folder, then a system-wide copy.
+
+**One lock.** PDFium isn't thread-safe, so every call goes through
+`PDFIUM_MUTEX`. The render worker holds it while rendering one page; the UI
+thread takes it briefly for text, search and properties.
+
+**The worker** (`pdf/worker.rs`) is a named thread with a request list under
+a `Mutex` and `Condvar`:
+
+- Each frame, the view works out what it needs (the visible pages at the
+  current zoom level, nearest first, and the thumbnails in view) and
+  *replaces* the request list with it (`update_requests`). A scroll or a quick
+  series of key presses never leaves a queue of stale jobs.
+- Every request carries `render_generation`. Opening another document or
+  changing the page tone bumps it, and results from an older generation are
+  thrown away.
+- Finished images wake the UI through a one-shot `WakeSignal`; the view
+  collects everything that is ready in one go (`drain_completed`), so a burst
+  of pages costs one render.
+
+## Performance rules
+
+The house rules, as Quire keeps them:
+
+1. **Nothing slow on the UI thread.** Page rendering, the slow part, runs on
+   the worker. Text extraction and search run on the UI thread under the
+   PDFium lock: they are fast for normal documents, search is debounced by
+   160 ms while typing, and characters are extracted once per page and cached.
+   Moving search onto the worker is the next step if long documents need it.
+2. **Hand GPUI what it uploads.** `pdf/render.rs` asks PDFium for BGRA and
+   applies the reading tone to those bytes in place, in one pass, before
+   wrapping them in a `RenderImage`.
+3. **Never upload much more than is on screen.** Pages are rendered at a
+   fixed set of zoom levels, `ZOOM_BUCKETS` (50% to 400%), choosing the
+   smallest one at or above the current zoom, at the window's scale factor,
+   and never wider than 3,000 px. Thumbnails are 360 px wide.
+4. **Reuse instead of re-rendering.** Small zoom changes show the cached
+   image of the nearest level, scaled, while a sharper one is rendered; during
+   Ctrl + wheel zoom nothing new is requested until it has been still for
+   150 ms.
+5. **Drop stale work instead of waiting for it**: the generation number above,
+   and tasks (search, zoom settle, saving, on-screen messages) stored in
+   fields and replaced, which cancels the old one.
+6. **Free replaced images explicitly** with `cx.drop_image` whenever a cache
+   entry is replaced or evicted, so the GPU atlas doesn't only grow.
+7. **Coalesce wake-ups**: the worker's one-shot signal, and settings writes
+   debounced by 700 ms.
+8. **Bound memory, and write the bound down**: at most `MAX_CACHED_PAGES`
+   (48) rendered pages, evicting other zoom levels first, then the pages
+   farthest from the current one. Thumbnails are small and kept per document.
+9. **Look ahead along the reader's path**: two pages either side of the
+   visible ones are requested, nearest first. Prefer a lower-quality image to
+   a blank: a page shows the nearest cached zoom level, then its thumbnail,
+   then skeleton lines, while a sharper render is on its way.
+10. **Only build what is visible.** The page area places just the pages near
+    the viewport absolutely, from a layout computed once per zoom and view
+    mode (`viewer/layout.rs`); the thumbnail list does the same with spacers.
+
+## Threads and messages
+
+| Need | Use |
+| --- | --- |
+| PDFium, which must stay on one thread at a time | The render worker, plus `PDFIUM_MUTEX` for the UI thread's short calls |
+| Results back from the worker | The one-shot `WakeSignal`, awaited in `cx.spawn` |
+| Timers and debouncing | `cx.background_executor().timer(...)` in a task stored on the view |
+| "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
+
+## Platform pieces
+
+- `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]`
+  in `main.rs`: release builds open no console. That also hides `eprintln!`,
+  so debug with a dev build.
+- `platform.rs`: the app id `quire` (it must match the Linux `.desktop`
+  file), the macOS menu with Quit, the Dock icon from `build.rs`'s PNG for a
+  bare binary, and `file_url_to_path` for "Open with" events.
+- `main.rs`: open the file passed as the first argument, queue macOS
+  `on_open_urls` events until the window exists, quit when the last window
+  closes.
+- `assets.rs`: icons and fonts with `include_bytes!` behind GPUI's
+  `AssetSource`.
+- `patches/xattr`: `xattr` 0.2.3, pulled in by GPUI, patched for libc's
+  removed `ENOATTR` on Linux (see `patches/README.md` for when to drop it).
+- `settings.rs`: a small line-based `state.txt` in the per-user settings
+  folder, with no extra dependencies.
+
+## Build profile
+
+```toml
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev.package."*"]
+opt-level = 2
+```
+
+The same as Glint and Ember. With `panic = "abort"`, a panic on the render
+worker ends the app rather than leaving it without page images.
+
+## Testing
+
+- **Unit tests for everything without a window:** rendering a page through
+  PDFium (`pdf/render.rs`, which needs the library, see `QUIRE_PDFIUM_DIR`),
+  the page layout and the visible range, settings round trips, file URLs,
+  the scroll bar geometry, the password mask's offsets, and the icon rules.
+- CI runs `cargo build --locked` and `cargo test --locked --bins` on Windows,
+  Linux and macOS for every push and pull request, with PDFium downloaded
+  for the tests (see [RELEASE.md](RELEASE.md)).
+- What the tests can't cover (selection, find, zooming, the sidebar, full
+  screen, dialogs) gets tried in the app before a release.

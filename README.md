@@ -13,24 +13,29 @@ Runs on Windows, macOS and Linux.
 
 | Feature | Details |
 | --- | --- |
-| Open | Native file picker, drag and drop, `quire file.pdf`, recent files on the welcome page |
-| Navigation | Page box (Ctrl+G), previous/next, Home/End, thumbnails and outline sidebar |
-| Zoom | Fit width, fit page, actual size, presets, Ctrl+wheel and pinch at the cursor |
-| Find | Ctrl+F find bar with result count, match case, highlights and thumbnail markers |
+| Open | Native file picker, drag and drop, `quire file.pdf`, recent files when nothing is open |
+| Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
+| Zoom | Fit width, fit page, actual size, presets, Ctrl + wheel at the pointer |
+| Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
-| Reading | Continuous, single-page and two-page views; light, dark and sepia page modes |
-| Shortcuts | Press F1 (or ?) in the app for the full list |
+| Reading | Continuous, single-page and two-page views; light, dark and sepia page tones |
+| Shortcuts | Press ? (or F1) in the app for the full list |
 
-On macOS, Ctrl is ⌘ throughout. Full screen is ⌃⌘F, first/last page is ⌘↑/⌘↓,
-and ⌘Q quits.
+On macOS, Ctrl is Cmd throughout. Full screen is Ctrl Cmd F, first/last page
+is Cmd Up / Cmd Down, and Cmd Q quits.
 
 | Find, outline and dark pages | Welcome page |
 | --- | --- |
 | <img src="docs/screenshots/find-dark.png" alt="The find bar docked above a dark page, with matches highlighted and the document outline in the sidebar" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page with Get Started actions, their shortcuts, and recent files" width="440"> |
 
-The interface follows [Zed](https://zed.dev)'s design system: its One Dark
-palette, spacing, type sizes, tab bar and docked search, with Quire's orange
-as the accent.
+> These screenshots show the earlier, Zed-styled interface and need retaking.
+
+Quire shares its look with its sibling apps,
+[Glint](https://github.com/vyeos/glint) (images) and
+[Ember](https://github.com/vyeos/ember) (video): its own title bar, charcoal
+chrome in thin bars, bundled Barlow Semi Condensed and Azeret Mono, hairline
+icons drawn for the app, and Quire's amber as the one accent. The pages keep
+their reading tone. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Install
 
@@ -79,8 +84,9 @@ build on the release page, or you can [build from source](BUILDING.md).
 
 ## Where settings are kept
 
-Recent files and per-document page and zoom are kept
-in a small text file, `state.txt`:
+Recent files, each document's page and zoom, the sidebar and your reading
+preferences (page layout and tone) are kept in a small text file,
+`state.txt`:
 
 | System | Folder |
 | --- | --- |
@@ -92,27 +98,36 @@ in a small text file, `state.txt`:
 
 ```
 src/
-  main.rs       app start-up
-  platform.rs   app icon, macOS menu bar and Quit
+  main.rs       app start-up: window, fonts, key bindings, "Open with"
+  platform.rs   app id, macOS menu bar and Dock icon, Quit
   pdf/          PDFium: loading, opening, rendering, text, background render worker
-  viewer/       viewer state and behaviour, one file per feature
-  ui/           drawing, one file per window region; theme.rs holds the design
-                tokens (Zed's One Dark, with an orange accent)
+  viewer/       viewer state and behaviour, one file per concern
+                (keyboard.rs: actions, key bindings, the shortcut list)
+  ui/           drawing, one file per window region, plus the house widgets,
+                text input, menus and scroll bars
+  theme.rs      colors, fonts and sizes
   settings.rs   state remembered between runs
-  assets.rs     embedded icons and logo
+  assets.rs     icons and fonts compiled into the binary
+assets/icons/   the interface icons, drawn for Quire
+assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
-                used on macOS and Linux). icon-512.png is the same icon as a
-                PNG, for the macOS app bundle
+                used on macOS). icon-512.png is the same icon as a PNG, for
+                the Linux packages and the macOS app bundle
 assets/linux/   quire.desktop launcher entry
-docs/           screenshots used in this README
+docs/           DESIGN.md, ARCHITECTURE.md, RELEASE.md, and the screenshots
 scripts/        install.ps1 and install.sh, the terminal installers;
                 macos-bundle.sh, which builds Quire.app
 installer/      the Windows installer (Inno Setup) and Linux packages (nfpm)
-.github/        release.yml, which builds, tests and publishes the installers
+patches/        a patched copy of xattr (see patches/README.md)
+.github/        ci.yml, which builds and tests every push on all three systems;
+                release.yml, which builds, tests and publishes the installers
 ```
 
-To build Quire yourself, or to publish a release, see [BUILDING.md](BUILDING.md).
+How Quire looks is in [docs/DESIGN.md](docs/DESIGN.md), how it's built in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and how releases are made in
+[docs/RELEASE.md](docs/RELEASE.md). To build Quire yourself, see
+[BUILDING.md](BUILDING.md).
 
 ## Licenses
 
