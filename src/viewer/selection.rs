@@ -237,17 +237,24 @@ fn line_bounds(chars: &[PageChar], idx: usize) -> (usize, usize) {
 /// Joins per-character boxes into one box per line, so selections render as
 /// clean bars instead of a picket fence.
 fn merge_into_lines(chars: &[PageChar]) -> Vec<NormRect> {
+    merge_rects_into_lines(chars.iter().filter(|c| !c.ch.is_control()).map(|c| c.rect))
+}
+
+/// Joins boxes in reading order into one box per line. Search uses it too:
+/// PDFium gives a match as several boxes of different heights (a capital,
+/// then lower-case letters), which would draw as a ragged highlight.
+pub(crate) fn merge_rects_into_lines(rects: impl IntoIterator<Item = NormRect>) -> Vec<NormRect> {
     let mut lines: Vec<NormRect> = Vec::new();
-    for c in chars {
-        if c.ch.is_control() || c.rect.width <= 0.0 {
+    for r in rects {
+        if r.width <= 0.0 {
             continue;
         }
         match lines.last_mut() {
-            Some(line) if same_line(line, &c.rect) => {
-                let left = line.left.min(c.rect.left);
-                let top = line.top.min(c.rect.top);
-                let right = (line.left + line.width).max(c.rect.left + c.rect.width);
-                let bottom = (line.top + line.height).max(c.rect.top + c.rect.height);
+            Some(line) if same_line(line, &r) => {
+                let left = line.left.min(r.left);
+                let top = line.top.min(r.top);
+                let right = (line.left + line.width).max(r.left + r.width);
+                let bottom = (line.top + line.height).max(r.top + r.height);
                 *line = NormRect {
                     left,
                     top,
@@ -255,8 +262,34 @@ fn merge_into_lines(chars: &[PageChar]) -> Vec<NormRect> {
                     height: bottom - top,
                 };
             }
-            _ => lines.push(c.rect),
+            _ => lines.push(r),
         }
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_rects_into_lines;
+    use crate::pdf::NormRect;
+
+    fn rect(left: f32, top: f32, width: f32, height: f32) -> NormRect {
+        NormRect { left, top, width, height }
+    }
+
+    #[test]
+    fn boxes_on_one_line_become_one() {
+        // A tall capital, then shorter lower-case letters on the same baseline.
+        let merged = merge_rects_into_lines([rect(0.10, 0.100, 0.02, 0.030), rect(0.12, 0.108, 0.06, 0.022)]);
+        assert_eq!(merged.len(), 1);
+        let m = merged[0];
+        assert!((m.left - 0.10).abs() < 1e-6 && (m.top - 0.100).abs() < 1e-6);
+        assert!((m.width - 0.08).abs() < 1e-6 && (m.height - 0.030).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_match_across_two_lines_stays_two_boxes() {
+        let merged = merge_rects_into_lines([rect(0.80, 0.100, 0.10, 0.02), rect(0.10, 0.130, 0.05, 0.02)]);
+        assert_eq!(merged.len(), 2);
+    }
 }

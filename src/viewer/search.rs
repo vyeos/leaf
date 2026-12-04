@@ -1,5 +1,6 @@
 //! The find bar: query, case sensitivity, result navigation.
 
+use super::selection::merge_rects_into_lines;
 use super::{PdfViewer, ViewMode};
 use crate::pdf::search_document;
 use crate::ui::input::{InputEvent, TextInput};
@@ -77,6 +78,9 @@ impl PdfViewer {
         }
 
         self.search_matches = search_document(&doc.handle, &self.search_query, self.search_match_case);
+        for m in &mut self.search_matches {
+            m.rects = merge_rects_into_lines(m.rects.iter().copied());
+        }
         for m in &self.search_matches {
             *self.matches_per_page.entry(m.page_index).or_default() += 1;
         }
