@@ -10,7 +10,7 @@ use super::{
     layout::{PX_PER_PT, THUMB_RENDER_W},
 };
 use crate::pdf::RenderResult;
-use gpui_kit::*;
+use gpui::*;
 use std::sync::Arc;
 
 /// Render resolutions, as zoom factors. The smallest one at or above the

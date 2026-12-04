@@ -2,25 +2,30 @@
 //!
 //! ```text
 //! ┌──────────────────────── toolbar ─────────────────────────┐
-//! │ sidebar │ document_view (+ find_bar floating top-right)  │
+//! │ sidebar │ document_view (+ find_bar docked on top)       │
 //! ├──────────────────────── status_bar ──────────────────────┤
 //! overlays: welcome screen, dialogs, drop target
 //! ```
 //!
-//! [`theme`] holds the design tokens; [`widgets`] small shared pieces.
+//! [`widgets`] holds the small shared pieces (buttons, labels, keys,
+//! tooltips, the on-screen message), [`menu`] the drop-down menus,
+//! [`scrollbar`] the scroll bars and [`input`] the text box. Colors and fonts
+//! are in [`crate::theme`].
 
 mod document_view;
 mod find_bar;
+pub mod input;
+mod menu;
 mod overlays;
+pub mod scrollbar;
 mod sidebar;
 mod status_bar;
-pub mod theme;
 mod toolbar;
-mod widgets;
+pub mod widgets;
 
+use crate::theme::{self, UI_FONT};
 use crate::viewer::{PdfViewer, SidebarTab, ViewMode};
-use gpui_kit::{prelude::FluentBuilder, *};
-use theme::color;
+use gpui::{prelude::*, *};
 
 impl Render for PdfViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,18 +35,13 @@ impl Render for PdfViewer {
         let layout = self.layout();
         let (_, scroll_y) = self.scroll_position();
         let (_, vh) = self.viewport_size();
-        let visible: Vec<usize> = layout
-            .visible(scroll_y, scroll_y + vh, 1)
-            .iter()
-            .map(|s| s.index)
-            .collect();
-        let thumbs = (self.has_document()
-            && self.sidebar_open
-            && self.sidebar_tab == SidebarTab::Thumbnails)
+        let visible: Vec<usize> = layout.visible(scroll_y, scroll_y + vh, 1).iter().map(|s| s.index).collect();
+        let thumbs = (self.has_document() && self.sidebar_open && self.sidebar_tab == SidebarTab::Thumbnails)
             .then(|| self.visible_thumb_range());
         self.request_renders(&visible, thumbs);
 
         let main = div()
+            .relative()
             .flex()
             .flex_1()
             .min_h_0()
@@ -50,7 +50,8 @@ impl Render for PdfViewer {
                 self.render_document_view(&layout, &visible, cx).into_any_element()
             } else {
                 self.render_welcome(cx).into_any_element()
-            });
+            })
+            .when_some(self.osd.clone(), |d, text| d.child(widgets::osd(text, self.osd_gen)));
 
         div()
             .id("root")
@@ -60,14 +61,19 @@ impl Render for PdfViewer {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(color::BACKGROUND))
-            .text_color(rgb(color::TEXT))
+            .bg(theme::stage())
+            .font_family(UI_FONT)
+            .text_size(px(theme::UI_SIZE))
+            .text_color(theme::text())
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
-            // Drags that started on a page or the sidebar edge keep working
-            // when the pointer leaves them.
+            // Drags that started on a page, a scrollbar or the sidebar edge
+            // keep working when the pointer leaves them.
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if this.resizing_sidebar {
                     this.resize_sidebar(event.position.x.into(), cx);
+                } else if let Some(drag) = this.scroll_drag {
+                    let pointer = if drag.axis == Axis::Vertical { event.position.y } else { event.position.x };
+                    this.drag_scrollbar(pointer.into(), cx);
                 } else if this.is_selecting && event.pressed_button == Some(MouseButton::Left) {
                     this.extend_selection(event.position, cx);
                 }
@@ -77,10 +83,13 @@ impl Render for PdfViewer {
                 cx.listener(|this, _, _, cx| {
                     this.end_selection();
                     this.finish_sidebar_resize(cx);
+                    if this.scroll_drag.take().is_some() {
+                        cx.notify();
+                    }
                 }),
             )
             // Drop a PDF anywhere to open it.
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(rgba(color::DROP_TINT)))
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent_subtle()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 let pdf = paths
                     .paths()
@@ -96,6 +105,19 @@ impl Render for PdfViewer {
             .child(main)
             .child(self.render_status_bar(cx))
             .children(self.render_overlay(cx))
+            // An open menu closes on a press anywhere else; this layer sits under
+            // the menu (which is deferred) and over everything else.
+            .when(self.open_menu.is_some(), |d| {
+                d.child(
+                    div()
+                        .id("menu-dismiss")
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_menu(cx)))
+                        .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| this.close_menu(cx))),
+                )
+            })
     }
 }
 

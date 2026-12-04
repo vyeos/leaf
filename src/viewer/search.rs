@@ -2,10 +2,8 @@
 
 use super::{PdfViewer, ViewMode};
 use crate::pdf::search_document;
-use gpui_kit::{
-    component::input::{InputEvent, InputState},
-    *,
-};
+use crate::ui::input::{InputEvent, TextInput};
+use gpui::*;
 use std::time::Duration;
 
 /// Wait this long after the last keystroke before searching.
@@ -14,16 +12,14 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(160);
 impl PdfViewer {
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = true;
-        self.search_input.update(cx, |state, cx| {
-            state.focus(window, cx);
-            state.select_all(window, cx);
-        });
+        self.search_input.focus_handle(cx).focus(window);
+        self.search_input.update(cx, |input, cx| input.select_all_text(cx));
         cx.notify();
     }
 
     pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = false;
-        self.focus_handle.focus(window, cx);
+        self.focus_handle.focus(window);
         cx.notify();
     }
 
@@ -38,14 +34,14 @@ impl PdfViewer {
 
     pub(crate) fn on_search_input_event(
         &mut self,
-        state: &Entity<InputState>,
+        input: &Entity<TextInput>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => {
-                self.search_query = state.read(cx).value().to_string();
+            InputEvent::Changed => {
+                self.search_query = input.read(cx).text().to_string();
                 self.search_pending = true;
                 self._search_task = Some(cx.spawn_in(window, async move |this, cx| {
                     cx.background_executor().timer(SEARCH_DEBOUNCE).await;
@@ -58,8 +54,8 @@ impl PdfViewer {
                     });
                 }));
             }
-            InputEvent::PressEnter { shift, .. } => {
-                self.step_search(if *shift { -1 } else { 1 }, window, cx);
+            InputEvent::Submit { back } => {
+                self.step_search(if *back { -1 } else { 1 }, window, cx);
             }
             _ => {}
         }

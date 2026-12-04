@@ -5,7 +5,7 @@ use super::{
     PdfViewer, ViewMode,
     layout::{PAGE_GAP, PAGE_PADDING, PX_PER_PT},
 };
-use gpui_kit::*;
+use gpui::*;
 use std::time::Duration;
 
 pub const MIN_ZOOM: f32 = 0.25;

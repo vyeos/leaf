@@ -60,7 +60,7 @@ impl Default for Settings {
         Self {
             recent: Vec::new(),
             sidebar_open: true,
-            sidebar_width: crate::ui::theme::size::SIDEBAR_DEFAULT_W,
+            sidebar_width: crate::theme::size::SIDEBAR_DEFAULT_W,
             tone: "light".into(),
             view_mode: "continuous".into(),
             docs: HashMap::new(),

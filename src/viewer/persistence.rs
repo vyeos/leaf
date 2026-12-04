@@ -3,7 +3,7 @@
 
 use super::{PdfViewer, ZoomMode};
 use crate::settings::{DocState, SavedZoom};
-use gpui_kit::*;
+use gpui::*;
 use std::time::Duration;
 
 impl PdfViewer {

@@ -5,8 +5,8 @@ use super::{
     PdfViewer, SidebarTab, ViewMode,
     layout::{PAGE_GAP, THUMB_GAP},
 };
-use crate::ui::theme::size;
-use gpui_kit::*;
+use crate::theme::size;
+use gpui::*;
 
 impl PdfViewer {
     /// Current scroll position as positive numbers.

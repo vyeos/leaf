@@ -1,16 +1,13 @@
 //! The scrollable page area: only pages near the viewport are built, each
 //! placed absolutely from the precomputed [`Layout`].
 
-use super::theme::{color, radius};
+use super::scrollbar::{ScrollTarget, scrollbar};
 use crate::{
     pdf::{NormRect, PageTone},
+    theme,
     viewer::{Layout, PdfViewer},
 };
-use gpui_kit::{
-    component::scroll::{ScrollableElement, ScrollbarAxis},
-    prelude::FluentBuilder,
-    *,
-};
+use gpui::{prelude::*, *};
 
 /// How strongly Ctrl+wheel zooms per pixel of scroll.
 const WHEEL_ZOOM_RATE: f32 = 0.003;
@@ -39,7 +36,7 @@ impl PdfViewer {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    this.focus_handle.focus(window, cx);
+                    this.focus_handle.focus(window);
                     this.clear_selection(cx);
                 }),
             )
@@ -47,6 +44,10 @@ impl PdfViewer {
 
         // Like Zed's editor pane: the find bar docks as a toolbar row on top,
         // the scrollable pages fill the rest.
+        let max = self.scroll_handle.max_offset();
+        let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
+        let dragging = |axis| self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Pages && d.axis == axis);
+        let (drag_v, drag_h) = (dragging(Axis::Vertical), dragging(Axis::Horizontal));
         let pages_area = div()
             .relative()
             .flex_1()
@@ -58,13 +59,11 @@ impl PdfViewer {
                     .size_full()
                     .overflow_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                    .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| {
-                        this.zoom_at(1.0 + event.delta, event.position, cx);
-                    }))
+                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                     .child(content),
             )
-            .scrollbar(&self.scroll_handle, ScrollbarAxis::Both)
+            .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
+            .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Horizontal, both, drag_h, cx))
             // Ctrl+wheel zoom. Registered in the capture phase so the scroll
             // area never sees the event and doesn't scroll at the same time.
             .child(
@@ -72,7 +71,7 @@ impl PdfViewer {
                     |_, _, _| (),
                     move |bounds, _, window, _| {
                         let view = view.clone();
-                        window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                             let ctrl = event.modifiers.control || event.modifiers.platform;
                             if phase != DispatchPhase::Capture
                                 || !ctrl
@@ -98,7 +97,7 @@ impl PdfViewer {
             .h_full()
             .flex()
             .flex_col()
-            .bg(rgb(color::EDITOR))
+            .bg(theme::stage())
             .when(self.search_open, |el| el.child(self.render_find_bar(cx)))
             .child(pages_area)
     }
@@ -114,16 +113,8 @@ impl PdfViewer {
     ) -> AnyElement {
         let image = self.best_page_image(i);
         let paper = self.tone.paper_rgb();
-        let skeleton = if self.tone == PageTone::Dark {
-            color::SKELETON_ON_DARK
-        } else {
-            color::SKELETON_ON_LIGHT
-        };
-        let shadow = |alpha: f32| {
-            let mut c = super::theme::hsla(0x000000);
-            c.a = alpha;
-            c
-        };
+        let skeleton = theme::skeleton(self.tone == PageTone::Dark);
+        let shadow = |alpha: f32| gpui::black().opacity(alpha);
 
         let selection = self.selection_rects(i);
         let matches: Vec<(NormRect, bool)> = self
@@ -152,21 +143,19 @@ impl PdfViewer {
                     offset: point(px(0.0), px(6.0)),
                     blur_radius: px(18.0),
                     spread_radius: px(-4.0),
-                    inset: false,
                 },
                 BoxShadow {
                     color: shadow(0.35),
                     offset: point(px(0.0), px(0.0)),
                     blur_radius: px(1.5),
                     spread_radius: px(0.0),
-                    inset: false,
                 },
             ])
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.focus_handle.focus(window, cx);
+                    this.focus_handle.focus(window);
                     this.begin_selection(i, event.position, event.click_count, cx);
                     cx.stop_propagation();
                 }),
@@ -179,16 +168,16 @@ impl PdfViewer {
                 matches
                     .into_iter()
                     .map(move |(r, active)| {
-                        overlay_rect(r, w, h, if active { color::MATCH_ACTIVE } else { color::MATCH })
+                        overlay_rect(r, w, h, if active { theme::match_active() } else { theme::match_bg() })
                             .when(active, |el| {
-                                el.border_1().border_color(rgb(color::MATCH_ACTIVE_EDGE))
+                                el.border_1().border_color(theme::match_active_edge())
                             })
                     }),
             )
             .children(
                 selection
                     .into_iter()
-                    .map(move |r| overlay_rect(r, w, h, color::SELECTION)),
+                    .map(move |r| overlay_rect(r, w, h, theme::selection())),
             )
             .into_any_element()
     }
@@ -200,7 +189,7 @@ impl PdfViewer {
 
 /// Stand-in for a page still being rendered: a heading bar and a few text
 /// lines shaped like a page, gently pulsing so it reads as "on its way".
-fn page_skeleton(i: usize, page_w: f32, fill: u32) -> impl IntoElement {
+fn page_skeleton(i: usize, page_w: f32, fill: Hsla) -> impl IntoElement {
     // Margins and bar heights scale with the page so it looks right at any zoom.
     let unit = (page_w / 60.0).max(2.0);
     // Uneven line lengths, varied per page so neighbours don't look stamped.
@@ -209,8 +198,8 @@ fn page_skeleton(i: usize, page_w: f32, fill: u32) -> impl IntoElement {
         div()
             .w(relative(frac))
             .h(px(h))
-            .rounded(px(radius::SM))
-            .bg(rgba(fill))
+            .rounded(px(2.))
+            .bg(fill)
     };
     div()
         .size_full()
@@ -229,13 +218,13 @@ fn page_skeleton(i: usize, page_w: f32, fill: u32) -> impl IntoElement {
         )
 }
 
-fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: u32) -> Div {
+fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {
     div()
         .absolute()
         .left(px(rect.left * page_w - 1.0))
         .top(px(rect.top * page_h - 1.0))
         .w(px((rect.width * page_w).max(2.0) + 2.0))
         .h(px((rect.height * page_h).max(2.0) + 2.0))
-        .rounded(px(radius::SM * 0.5))
-        .bg(rgba(fill))
+        .rounded(px(1.))
+        .bg(fill)
 }

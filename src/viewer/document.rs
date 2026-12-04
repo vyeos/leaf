@@ -8,10 +8,8 @@ use crate::{
     },
     settings::SavedZoom,
 };
-use gpui_kit::{
-    component::{input::InputEvent, notification::NotificationType},
-    *,
-};
+use crate::ui::input::{InputEvent, TextInput};
+use gpui::*;
 use std::path::PathBuf;
 
 impl PdfViewer {
@@ -25,7 +23,7 @@ impl PdfViewer {
         }
     }
 
-    /// Opens a file, asking for a password if needed. Errors become toasts.
+    /// Opens a file, asking for a password if needed. Errors become on-screen messages.
     pub(crate) fn open_path(
         &mut self,
         path: PathBuf,
@@ -38,9 +36,8 @@ impl PdfViewer {
             Err(err @ (OpenError::NeedsPassword | OpenError::WrongPassword)) => {
                 let error = matches!(err, OpenError::WrongPassword).then(|| err.message());
                 self.overlay = Some(Overlay::Password { path, error });
-                self.password_input
-                    .update(cx, |state, cx| state.set_value("", window, cx));
-                self.password_input.focus_handle(cx).focus(window, cx);
+                self.password_input.update(cx, |input, cx| input.set_text("", cx));
+                self.password_input.focus_handle(cx).focus(window);
                 cx.notify();
                 return;
             }
@@ -49,7 +46,7 @@ impl PdfViewer {
                     self.settings.recent.retain(|p| p != &path);
                     self.save_soon(cx);
                 }
-                self.toast(NotificationType::Error, err.message(), window, cx);
+                self.show_error(err.message(), cx);
                 cx.notify();
                 return;
             }
@@ -57,7 +54,7 @@ impl PdfViewer {
 
         let page_sizes = collect_page_sizes(&handle);
         if page_sizes.is_empty() {
-            self.toast(NotificationType::Error, "This PDF has no pages.", window, cx);
+            self.show_error("This PDF has no pages.", cx);
             return;
         }
         let outline = load_outline(&handle);
@@ -116,7 +113,7 @@ impl PdfViewer {
         self.settings.remember_recent(&path);
         self.sync_page_input(window, cx);
         self.save_soon(cx);
-        self.focus_handle.focus(window, cx);
+        self.focus_handle.focus(window);
         cx.notify();
     }
 
@@ -124,25 +121,25 @@ impl PdfViewer {
         let Some(Overlay::Password { path, .. }) = self.overlay.clone() else {
             return;
         };
-        let password = self.password_input.read(cx).value().to_string();
+        let password = self.password_input.read(cx).text().to_string();
         self.open_path(path, Some(password), window, cx);
     }
 
     pub(crate) fn on_password_input_event(
         &mut self,
-        _: &Entity<gpui_kit::component::input::InputState>,
+        _: &Entity<TextInput>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(event, InputEvent::PressEnter { .. }) {
+        if matches!(event, InputEvent::Submit { .. }) {
             self.submit_password(window, cx);
         }
     }
 
     pub(crate) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
-        self.focus_handle.focus(window, cx);
+        self.focus_handle.focus(window);
         cx.notify();
     }
 
@@ -183,7 +180,7 @@ impl PdfViewer {
         cx.notify();
     }
 
-    pub(crate) fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn save_copy(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = &self.doc else {
             return;
         };
@@ -201,18 +198,8 @@ impl PdfViewer {
             return;
         }
         match std::fs::copy(&source, &target) {
-            Ok(_) => self.toast(
-                NotificationType::Success,
-                format!("Saved a copy to {}", target.display()),
-                window,
-                cx,
-            ),
-            Err(err) => self.toast(
-                NotificationType::Error,
-                format!("Could not save the copy: {err}"),
-                window,
-                cx,
-            ),
+            Ok(_) => self.show_osd(format!("Saved a copy to {}", target.display()), cx),
+            Err(err) => self.show_error(format!("Could not save the copy: {err}"), cx),
         }
     }
 

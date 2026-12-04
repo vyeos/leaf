@@ -1,82 +1,208 @@
-//! Small building blocks shared by the UI sections, modelled on Zed's `ui`
-//! crate: `IconButton`, `KeyBinding`, `Divider` and `ListSubHeader`.
+//! Small building blocks shared by the UI regions: buttons, labels, keys,
+//! tooltips, the on-screen message. Copied from Glint; sizes and radii follow
+//! docs/DESIGN.md.
 
-use super::theme::{color, radius, space, text};
-use gpui_kit::{
-    assets::IconName,
-    component::{
-        Icon, Sizable,
-        button::{Button, ButtonVariants},
-    },
-    *,
-};
+use std::time::Duration;
 
-/// Zed's `IconButton`: ghost, compact, with a small muted icon and a tooltip
-/// (which should name the shortcut).
-pub fn icon_button(id: impl Into<ElementId>, icon: IconName, tooltip: impl Into<SharedString>) -> Button {
-    Button::new(id)
-        .ghost()
-        .small()
-        .icon(Icon::new(icon).small().text_color(rgb(color::TEXT_MUTED)))
-        .tooltip(tooltip)
+use gpui::{prelude::*, *};
+
+use crate::theme::{self, MONO_FONT, UI_FONT};
+
+pub fn brand_mark() -> impl IntoElement {
+    svg().flex_none().path("icons/quire.svg").size(px(15.)).text_color(theme::accent())
 }
 
-/// Zed's vertical `Divider` between toolbar groups.
-pub fn divider() -> Div {
+/// Small label in tracked capitals. GPUI has no letter spacing, so each letter is its own box.
+pub fn label(text: &str) -> Div {
     div()
-        .w(px(1.0))
-        .h(px(16.0))
-        .mx(px(space::BASE04))
-        .bg(rgb(color::BORDER_VARIANT))
+        .flex()
+        .gap(px(6.))
+        .font_family(UI_FONT)
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .children(text.to_uppercase().split(' ').map(|word| {
+            div().flex().gap(px(1.5)).children(word.chars().map(|c| div().child(c.to_string())))
+        }))
 }
 
-/// One key of a Zed `KeyBinding`.
-pub fn key_chip(key: &str) -> Div {
+/// A 30 px square button with a 16 px icon. `highlighted` marks it as on.
+pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, highlighted: bool, enabled: bool) -> Stateful<Div> {
+    let id = id.into();
+    let group = SharedString::from(format!("{id}"));
+    let color = if highlighted { theme::accent() } else { theme::text_muted() };
     div()
-        .h(px(18.0))
-        .min_w(px(18.0))
-        .px(px(space::BASE04))
+        .id(id)
+        .group(group.clone())
+        .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(radius::SM))
-        .bg(rgb(color::ELEMENT))
-        .border_1()
-        .border_color(rgb(color::BORDER_VARIANT))
-        .text_size(px(text::SMALL))
-        .text_color(rgb(color::TEXT_MUTED))
-        .child(key.to_string())
+        .size(px(30.))
+        .rounded(px(3.))
+        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())))
+        .when(!enabled, |d| d.opacity(0.35))
+        .child(
+            svg()
+                .path(format!("icons/{icon}.svg"))
+                .size(px(16.))
+                .text_color(color)
+                .when(enabled, |s| {
+                    s.group_hover(group, move |s| {
+                        s.text_color(if highlighted { theme::accent_hover() } else { theme::text() })
+                    })
+                }),
+        )
 }
 
-/// A whole shortcut, e.g. `Ctrl+O`, as a row of key chips. Alternatives
-/// separated by " / " are shown side by side.
-pub fn key_binding(combo: &str) -> Div {
-    let mut row = div().flex().items_center().gap(px(space::BASE02));
-    for (n, alt) in combo.split(" / ").enumerate() {
-        if n > 0 {
-            row = row.child(
-                div()
-                    .px(px(space::BASE02))
-                    .text_size(px(text::SMALL))
-                    .text_color(rgb(color::TEXT_PLACEHOLDER))
-                    .child("/"),
-            );
-        }
-        // "Ctrl+=" is two keys; "Ctrl+wheel" and "F1 or ?" read better whole.
-        let keys: Vec<&str> = if alt.contains(' ') {
-            vec![alt]
-        } else {
-            alt.split('+').filter(|k| !k.is_empty()).collect()
-        };
-        row = row.children(keys.into_iter().map(key_chip));
-    }
-    row
-}
-
-/// Zed's `ListSubHeader`: a small muted label heading a group of rows.
-pub fn caption(label: impl Into<SharedString>) -> Div {
+pub fn primary_button(id: &'static str, icon: &'static str, label: &'static str, key: Option<&str>) -> Stateful<Div> {
     div()
-        .text_size(px(text::SMALL))
-        .text_color(rgb(color::TEXT_PLACEHOLDER))
-        .child(label.into())
+        .id(id)
+        .flex_none()
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(3.))
+        .bg(theme::accent())
+        .text_color(theme::on_accent())
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::accent_hover()))
+        .active(|s| s.opacity(0.9))
+        .child(svg().path(format!("icons/{icon}.svg")).size(px(15.)).text_color(theme::on_accent()))
+        .child(label)
+        .when_some(key.map(str::to_string), |d, key| {
+            d.child(
+                div()
+                    .ml(px(4.))
+                    .font_family(MONO_FONT)
+                    .text_size(px(11.))
+                    .text_color(theme::on_accent().opacity(0.6))
+                    .child(key),
+            )
+        })
+}
+
+pub fn ghost_button(id: &'static str, label: &'static str, key: Option<&str>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(theme::border_strong())
+        .text_color(theme::text())
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::hover()))
+        .active(|s| s.bg(theme::active()))
+        .child(label)
+        .when_some(key.map(str::to_string), |d, key| {
+            d.child(div().font_family(MONO_FONT).text_size(px(11.)).text_color(theme::text_faint()).child(key))
+        })
+}
+
+/// A compact toggle in a row of choices (match case in the find bar).
+pub fn chip(id: impl Into<ElementId>, text: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(26.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(px(2.))
+        .cursor_pointer()
+        .font_family(MONO_FONT)
+        .text_size(px(12.))
+        .text_color(if selected { theme::accent() } else { theme::text_muted() })
+        .when(selected, |d| d.bg(theme::accent_subtle()))
+        .when(!selected, |d| d.hover(|s| s.bg(theme::hover()).text_color(theme::text())))
+        .child(text.into())
+}
+
+pub fn kbd(keys: &str) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .rounded(px(2.))
+        .bg(theme::chrome())
+        .border_1()
+        .border_color(theme::border_strong())
+        .font_family(MONO_FONT)
+        .text_size(px(11.))
+        .text_color(theme::text_muted())
+        .child(keys.to_string())
+}
+
+/// A thin vertical rule between groups of controls.
+pub fn divider() -> Div {
+    div().flex_none().w(px(1.)).h(px(16.)).mx(px(4.)).bg(theme::border())
+}
+
+/// Short on-screen message in the top-left corner of the content.
+pub fn osd(text: SharedString, generation: usize) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(16.))
+        .left(px(16.))
+        .max_w(px(520.))
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(px(3.))
+        .bg(theme::scrim())
+        .border_1()
+        .border_color(theme::border())
+        .font_family(MONO_FONT)
+        .text_size(px(12.))
+        .text_color(theme::text())
+        .child(text)
+        .with_animation(
+            ("osd", generation),
+            Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+            |el, t| el.opacity(t).mt(px(-4.0 * (1.0 - t))),
+        )
+}
+
+struct Tip {
+    label: SharedString,
+    key: Option<SharedString>,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .pl(px(8.))
+            .pr(px(if self.key.is_some() { 4. } else { 8. }))
+            .py(px(4.))
+            .bg(theme::elevated())
+            .border_1()
+            .border_color(theme::border_strong())
+            .rounded(px(3.))
+            .font_family(UI_FONT)
+            .text_size(px(13.))
+            .text_color(theme::text())
+            .child(self.label.clone())
+            .when_some(self.key.clone(), |d, key| d.child(kbd(&key)))
+    }
+}
+
+/// Tooltip naming an action and its shortcut.
+pub fn tip(label: impl Into<SharedString>, key: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let label = label.into();
+    let key = key.map(|k| SharedString::from(k.to_string()));
+    move |_, cx| {
+        let tip = Tip { label: label.clone(), key: key.clone() };
+        cx.new(|_| tip).into()
+    }
 }

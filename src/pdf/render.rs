@@ -1,6 +1,6 @@
 //! Rasterising pages into GPU-ready images.
 
-use gpui_kit::RenderImage;
+use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 use pdfium_render::prelude::*;
 use std::sync::Arc;

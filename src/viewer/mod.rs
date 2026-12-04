@@ -25,22 +25,21 @@ pub mod zoom;
 use crate::{
     pdf::{OutlineItem, PageChar, PageSize, PageTone, RenderWorker, SearchMatch},
     settings::Settings,
-    ui::theme::size,
+    theme::size,
+    ui::{input::TextInput, scrollbar::ScrollDrag},
 };
-use gpui_kit::{
-    component::{
-        WindowExt,
-        input::InputState,
-        notification::{Notification, NotificationType},
-    },
-    *,
-};
+use gpui::*;
 use pdfium_render::prelude::PdfDocument;
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 pub use layout::Layout;
 pub use selection::TextSelection;
 pub use zoom::ZoomMode;
+
+/// How long an on-screen message stays up.
+const OSD_FOR: Duration = Duration::from_millis(1600);
+/// Errors stay up longer: there is more to read.
+const OSD_ERROR_FOR: Duration = Duration::from_millis(4500);
 
 /// How pages are arranged in the document view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +80,14 @@ impl ViewMode {
 pub enum SidebarTab {
     Thumbnails,
     Outline,
+}
+
+/// The drop-down menu that is open, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuKind {
+    Zoom,
+    View,
+    More,
 }
 
 /// A modal layer drawn over the whole window.
@@ -157,11 +164,11 @@ pub struct PdfViewer {
     pub(crate) _zoom_task: Option<Task<()>>,
 
     // Page number box
-    pub(crate) page_input: Entity<InputState>,
+    pub(crate) page_input: Entity<TextInput>,
 
     // Find bar
     pub(crate) search_open: bool,
-    pub(crate) search_input: Entity<InputState>,
+    pub(crate) search_input: Entity<TextInput>,
     pub(crate) search_query: String,
     pub(crate) search_match_case: bool,
     pub(crate) search_matches: Vec<SearchMatch>,
@@ -176,7 +183,14 @@ pub struct PdfViewer {
 
     // Modal layers
     pub(crate) overlay: Option<Overlay>,
-    pub(crate) password_input: Entity<InputState>,
+    pub(crate) password_input: Entity<TextInput>,
+
+    // Menus, scrollbars, the on-screen message
+    pub(crate) open_menu: Option<MenuKind>,
+    pub(crate) scroll_drag: Option<ScrollDrag>,
+    pub(crate) osd: Option<SharedString>,
+    pub(crate) osd_gen: usize,
+    pub(crate) _osd_task: Option<Task<()>>,
 
     // Persistence
     pub(crate) settings: Settings,
@@ -189,16 +203,11 @@ pub struct PdfViewer {
 impl PdfViewer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
+        focus_handle.focus(window);
 
-        let page_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Find in document"));
-        let password_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Password")
-                .masked(true)
-        });
+        let page_input = cx.new(|cx| TextInput::new("", window, cx));
+        let search_input = cx.new(|cx| TextInput::new("Find in document", window, cx));
+        let password_input = cx.new(|cx| TextInput::new("Password", window, cx).masked());
 
         let subscriptions = vec![
             cx.subscribe_in(&page_input, window, Self::on_page_input_event),
@@ -210,19 +219,14 @@ impl PdfViewer {
         let render_task = cx.spawn(async move |this, cx| {
             loop {
                 signal.wait().await;
-                if this
-                    .update(cx, |viewer, cx| viewer.collect_rendered_images(cx))
-                    .is_err()
-                {
+                if this.update(cx, |viewer, cx| viewer.collect_rendered_images(cx)).is_err() {
                     break;
                 }
             }
         });
 
         let settings = Settings::load();
-        let sidebar_width = settings
-            .sidebar_width
-            .clamp(size::SIDEBAR_MIN_W, size::SIDEBAR_MAX_W);
+        let sidebar_width = settings.sidebar_width.clamp(size::SIDEBAR_MIN_W, size::SIDEBAR_MAX_W);
 
         let mut viewer = Self {
             focus_handle,
@@ -264,6 +268,11 @@ impl PdfViewer {
             is_selecting: false,
             overlay: None,
             password_input,
+            open_menu: None,
+            scroll_drag: None,
+            osd: None,
+            osd_gen: 0,
+            _osd_task: None,
             settings,
             _save_task: None,
             _subscriptions: subscriptions,
@@ -291,26 +300,48 @@ impl PdfViewer {
         self.doc.is_some()
     }
 
-    /// A short-lived message in the corner of the window.
-    pub(crate) fn toast(
-        &self,
-        kind: NotificationType,
-        message: impl Into<SharedString>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let note = Notification::new()
-            .message(message)
-            .with_type(kind)
-            .placement(Anchor::BottomCenter);
-        window.push_notification(note, cx);
+    /// A short message in the corner of the pages.
+    pub(crate) fn show_osd(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show_osd_for(text, OSD_FOR, cx);
+    }
+
+    /// Something went wrong: a message like [`Self::show_osd`], up for longer.
+    pub(crate) fn show_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show_osd_for(text, OSD_ERROR_FOR, cx);
+    }
+
+    fn show_osd_for(&mut self, text: impl Into<SharedString>, duration: Duration, cx: &mut Context<Self>) {
+        self.osd = Some(text.into());
+        self.osd_gen += 1;
+        let generation = self.osd_gen;
+        self._osd_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(duration).await;
+            _ = this.update(cx, |viewer, cx| {
+                if viewer.osd_gen == generation {
+                    viewer.osd = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_menu(&mut self, menu: MenuKind, cx: &mut Context<Self>) {
+        self.open_menu = if self.open_menu == Some(menu) { None } else { Some(menu) };
+        cx.notify();
+    }
+
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.open_menu.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// True while the user is typing into one of our text boxes, so plain
     /// keys (arrows, space, letters) should go to the box, not the viewer.
     pub(crate) fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
-        self.search_input.focus_handle(cx).is_focused(window)
-            || self.page_input.focus_handle(cx).is_focused(window)
-            || self.password_input.focus_handle(cx).is_focused(window)
+        self.search_input.read(cx).is_focused(window)
+            || self.page_input.read(cx).is_focused(window)
+            || self.password_input.read(cx).is_focused(window)
     }
 }

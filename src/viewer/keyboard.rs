@@ -4,10 +4,8 @@
 //! two in step via [`SHORTCUTS`].
 
 use super::{Overlay, PdfViewer, ZoomMode};
-use gpui_kit::{
-    component::input::{InputEvent, InputState},
-    *,
-};
+use crate::ui::input::{InputEvent, TextInput};
+use gpui::*;
 
 /// (keys, action) pairs shown in the shortcuts overlay.
 pub const SHORTCUTS: &[(&str, &str)] = &[
@@ -56,6 +54,12 @@ impl PdfViewer {
         let typing = self.text_input_focused(window, cx);
 
         // Modal layers swallow everything except closing them.
+        if key == "escape" && self.open_menu.is_some() {
+            self.close_menu(cx);
+            cx.stop_propagation();
+            return;
+        }
+
         if self.overlay.is_some() {
             if key == "escape" {
                 self.close_overlay(window, cx);
@@ -65,9 +69,9 @@ impl PdfViewer {
         }
 
         if key == "escape" {
-            if self.page_input.focus_handle(cx).is_focused(window) {
+            if self.page_input.read(cx).is_focused(window) {
                 self.reset_page_input(window, cx);
-                self.focus_handle.focus(window, cx);
+                self.focus_handle.focus(window);
             } else if self.search_open {
                 self.close_find(window, cx);
             } else if self.has_selection() {
@@ -104,10 +108,7 @@ impl PdfViewer {
                     true
                 }
                 "g" if self.has_document() => {
-                    self.page_input.update(cx, |state, cx| {
-                        state.focus(window, cx);
-                        state.select_all(window, cx);
-                    });
+                    self.focus_page_input(window, cx);
                     true
                 }
                 "b" => {
@@ -188,51 +189,51 @@ impl PdfViewer {
 
     /// Shows the current page in the page box, unless the user is typing in it.
     pub(crate) fn sync_page_input(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page_input.focus_handle(cx).is_focused(window) {
+        if self.page_input.read(cx).is_focused(window) {
             return;
         }
         self.reset_page_input(window, cx);
     }
 
-    pub(crate) fn reset_page_input(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = if self.has_document() {
-            (self.current_page + 1).to_string()
-        } else {
-            String::new()
-        };
-        self.page_input
-            .update(cx, |state, cx| state.set_value(text, window, cx));
+    pub(crate) fn reset_page_input(&self, _window: &mut Window, cx: &mut Context<Self>) {
+        let text = if self.has_document() { (self.current_page + 1).to_string() } else { String::new() };
+        self.page_input.update(cx, |input, cx| input.set_text(text, cx));
+    }
+
+    /// Go to page: focus the page box with its number selected.
+    pub(crate) fn focus_page_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.page_input.focus_handle(cx);
+        handle.focus(window);
+        self.page_input.update(cx, |input, cx| input.select_all_text(cx));
     }
 
     pub(crate) fn on_page_input_event(
         &mut self,
-        state: &Entity<InputState>,
+        input: &Entity<TextInput>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Focus => {
-                state.update(cx, |state, cx| state.select_all(window, cx));
-            }
-            InputEvent::PressEnter { .. } => {
-                let raw = state.read(cx).value().trim().to_string();
+            InputEvent::Focus => input.update(cx, |input, cx| input.select_all_text(cx)),
+            InputEvent::Submit { .. } => {
+                let raw = input.read(cx).text().trim().to_string();
                 let count = self.page_count();
                 match raw.parse::<usize>() {
                     Ok(n) if count > 0 => {
-                        self.focus_handle.focus(window, cx);
+                        self.focus_handle.focus(window);
                         self.jump_to_page(n.clamp(1, count) - 1, window, cx);
                         // Show the clamped value even if the page didn't change.
                         self.reset_page_input(window, cx);
                     }
                     _ => {
                         self.reset_page_input(window, cx);
-                        state.update(cx, |state, cx| state.select_all(window, cx));
+                        input.update(cx, |input, cx| input.select_all_text(cx));
                     }
                 }
             }
             InputEvent::Blur => self.reset_page_input(window, cx),
-            _ => {}
+            InputEvent::Changed => {}
         }
     }
 }

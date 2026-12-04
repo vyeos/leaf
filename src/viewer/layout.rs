@@ -3,8 +3,8 @@
 
 use super::{OpenDocument, PdfViewer, ViewMode};
 use crate::pdf::PageSize;
-use crate::ui::theme::size;
-use gpui_kit::{Pixels, Window};
+use crate::theme::size;
+use gpui::{Pixels, Window};
 
 /// Logical pixels per PDF point at 100% zoom (96 dpi screen / 72 pt per inch),
 /// so "Actual size" matches the paper size.

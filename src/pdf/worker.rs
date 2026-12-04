@@ -9,7 +9,7 @@ use super::{
     engine::{PDFIUM_MUTEX, get_pdfium},
     render::{PageTone, render_page_image},
 };
-use gpui_kit::RenderImage;
+use gpui::RenderImage;
 use pdfium_render::prelude::PdfDocument;
 use std::{
     future::Future,

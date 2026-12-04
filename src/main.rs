@@ -2,10 +2,11 @@
 //!
 //! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
 //! - [`viewer`]: viewer state and behaviour
-//! - [`ui`]: drawing the window, plus design tokens
+//! - [`ui`]: drawing the window, plus the shared widgets
+//! - [`theme`]: colors, fonts and sizes
 //! - [`settings`]: state remembered between runs
 //! - [`assets`]: embedded icons
-//! - [`platform`]: app icon, macOS menu bar, Quit and "Open with"
+//! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
 
 // Release builds on Windows are GUI apps, so opening Quire (or a PDF with it)
 // doesn't also open a terminal window. Debug builds keep the console for logs.
@@ -15,60 +16,57 @@ mod assets;
 mod pdf;
 mod platform;
 mod settings;
+mod theme;
 mod ui;
 mod viewer;
 
-use futures::StreamExt;
-use gpui_kit::*;
-use viewer::PdfViewer;
+use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+
+use crate::assets::Assets;
+use crate::viewer::PdfViewer;
 
 fn main() {
-    let app = application()
-        .with_assets(assets::AppAssets)
-        // Quire has one window, so closing it quits on macOS too.
-        .with_quit_mode(QuitMode::LastWindowClosed);
+    let app = Application::new().with_assets(Assets);
 
     // On macOS, "Open with Quire" and double-clicking a PDF arrive as an
     // event rather than as a command-line argument. Queue the files until the
     // window is there to open them.
-    let (open_tx, mut open_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    let (open_tx, open_rx) = flume::unbounded::<Vec<String>>();
     app.on_open_urls(move |urls| {
-        let _ = open_tx.unbounded_send(urls);
+        let _ = open_tx.send(urls);
     });
 
-    app.run(move |cx| {
-        init(cx);
-        ui::theme::apply(cx);
+    app.run(move |cx: &mut App| {
+        ui::input::bind_input_keys(cx);
         platform::init(cx);
+        // Quire has one window, so closing it quits on macOS too.
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
 
+        let bounds = Bounds::centered(None, size(px(1200.), px(720.)), cx);
         let options = WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some("Quire".into()),
-                ..Default::default()
-            }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1200.0), px(720.0)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(640.0), px(420.0))),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions { title: Some("Quire".into()), ..Default::default() }),
+            window_min_size: Some(size(px(640.), px(420.))),
             app_id: Some(platform::APP_ID.into()),
-            icon: platform::window_icon(),
             ..Default::default()
         };
 
-        let (window, viewer) =
-            open_window(options, cx, |window, cx| cx.new(|cx| PdfViewer::new(window, cx)))
-                .expect("Failed to open the main window");
+        let window = cx
+            .open_window(options, |window, cx| cx.new(|cx| PdfViewer::new(window, cx)))
+            .expect("failed to open the main window");
+        cx.activate(true);
 
         cx.spawn(async move |cx| {
-            while let Some(urls) = open_rx.next().await {
+            while let Ok(urls) = open_rx.recv_async().await {
                 let Some(path) = urls.iter().find_map(|url| platform::file_url_to_path(url)) else {
                     continue;
                 };
-                let _ = window.update(cx, |_, window, cx| {
-                    viewer.update(cx, |viewer, cx| viewer.open_path(path, None, window, cx))
-                });
+                let _ = window.update(cx, |viewer, window, cx| viewer.open_path(path, None, window, cx));
             }
         })
         .detach();

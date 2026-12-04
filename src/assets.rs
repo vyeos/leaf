@@ -1,66 +1,62 @@
-//! Embedded assets: the component library's default icons plus the extra
-//! Lucide icons this app uses. Only the icons listed here end up in the binary.
+//! Icons compiled into the binary, so Quire is a single self-contained exe.
+//! The icons are drawn for Quire in the house hairline style (see docs/DESIGN.md).
 
-use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-gpui_kit::assets::icon_assets!(
-    ExtraIcons,
-    [
-        Search,
-        ZoomIn,
-        ZoomOut,
-        Copy,
-        PanelLeft,
-        ChevronLeft,
-        ChevronRight,
-        ChevronUp,
-        ChevronDown,
-        FolderOpen,
-        X,
-        CaseSensitive,
-        Keyboard,
-        CircleQuestionMark,
-        Maximize,
-        Sun,
-        Moon,
-        Coffee,
-        FileText,
-        Ellipsis,
-        Columns2,
-        Scroll,
-        File,
-        Save,
-        Info,
-        Images,
-        ListTree,
-        Lock,
-        Clock
-    ]
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] = &[
+            $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
+        ];
+    };
+}
+
+icons!(
+    "alert", "check", "close", "copy", "document", "down", "folder", "fullscreen", "fullscreen-exit", "info",
+    "keyboard", "lock", "more", "next", "page-text", "prev", "quire", "save", "search", "sidebar", "up", "view",
+    "win-close", "win-max", "win-min", "win-restore", "zoom-in", "zoom-out",
 );
 
-/// The app logo, for in-app use (`img(LOGO_PATH)`).
-pub const LOGO_PATH: &str = "brand/logo.svg";
-const LOGO_SVG: &[u8] = include_bytes!("../assets/brand/logo.svg");
+pub struct Assets;
 
-pub struct AppAssets;
-
-impl AssetSource for AppAssets {
+impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path == LOGO_PATH {
-            return Ok(Some(Cow::Borrowed(LOGO_SVG)));
-        }
-        if let Some(bytes) = ExtraIcons.load(path)? {
-            return Ok(Some(bytes));
-        }
-        gpui_kit::assets::Assets.load(path)
+        Ok(ICONS.iter().find(|(p, _)| *p == path).map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(ExtraIcons.list(path)?);
-        paths.sort();
-        paths.dedup();
-        Ok(paths)
+        Ok(ICONS
+            .iter()
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ICONS;
+
+    /// Every icon follows the house rules: a 24 px view box, and (apart from
+    /// the filled brand mark and the platform-styled caption buttons) a
+    /// hairline stroke with square caps and no fill.
+    #[test]
+    fn icons_follow_the_house_rules() {
+        for (path, bytes) in ICONS {
+            let svg = std::str::from_utf8(bytes).unwrap();
+            assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{path}: 24 px view box");
+            if path.ends_with("quire.svg") || path.contains("/win-") {
+                continue;
+            }
+            assert!(svg.contains(r#"fill="none""#), "{path}: no fill");
+            assert!(svg.contains(r#"stroke-linecap="square""#), "{path}: square caps");
+            assert!(
+                svg.contains(r#"stroke-width="1.5""#) || svg.contains(r#"stroke-width="0.5""#),
+                "{path}: 1.5 stroke (0.5 for large decorative icons)"
+            );
+        }
     }
 }

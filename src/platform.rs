@@ -1,12 +1,11 @@
 //! What differs between Windows, macOS and Linux outside the viewer itself:
-//! the app icon, the macOS menu bar and Quit.
+//! the app id, the macOS menu bar and Dock icon, Quit, and "Open with" paths.
 //!
-//! Windows takes its icon from the executable (see `build.rs`). On Linux the
-//! window gets the icon directly (X11), and Wayland desktops match the window's
-//! app id, `quire`, to the installed `quire.desktop` file (see the README).
+//! Windows takes its icon from the executable (see `build.rs`). Linux
+//! desktops match the window's app id, `quire`, to the installed
+//! `quire.desktop` file (see the README).
 
-use gpui_kit::*;
-use std::sync::Arc;
+use gpui::{App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
 
 actions!(quire, [Quit]);
 
@@ -14,36 +13,27 @@ actions!(quire, [Quit]);
 pub const APP_ID: &str = "quire";
 
 /// The 512×512 app icon, rendered from `assets/brand/logo.svg` by `build.rs`.
+#[cfg(target_os = "macos")]
 const ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png"));
 
 /// Sets up Quit, and on macOS the menu bar and the Dock icon.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
 
     if cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus([Menu {
+        cx.set_menus(vec![Menu {
             name: "Quire".into(),
             items: vec![
                 MenuItem::os_submenu("Services", SystemMenuType::Services),
                 MenuItem::separator(),
                 MenuItem::action("Quit Quire", Quit),
             ],
-            disabled: false,
         }]);
     }
 
     #[cfg(target_os = "macos")]
     set_dock_icon();
-}
-
-/// The window icon, for systems that take it from the window (Linux on X11).
-pub fn window_icon() -> Option<Arc<image::RgbaImage>> {
-    if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
-        return None;
-    }
-    let icon = image::load_from_memory_with_format(ICON_PNG, image::ImageFormat::Png).ok()?;
-    Some(Arc::new(icon.into_rgba8()))
 }
 
 /// Turns a `file://` URL from the system's "open file" event into a path,

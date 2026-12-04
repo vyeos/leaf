@@ -6,7 +6,7 @@
 
 use super::PdfViewer;
 use crate::pdf::{NormRect, PageChar, extract_page_chars, page_text};
-use gpui_kit::{component::notification::NotificationType, *};
+use gpui::*;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TextSelection {
@@ -172,40 +172,25 @@ impl PdfViewer {
         (!text.trim().is_empty()).then_some(text)
     }
 
-    pub(crate) fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn copy_selection(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = self.selected_text() else {
             return;
         };
         let count = text.chars().count();
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.toast(
-            NotificationType::Success,
-            format!("Copied {count} characters"),
-            window,
-            cx,
-        );
+        self.show_osd(format!("Copied {count} characters"), cx);
     }
 
-    pub(crate) fn copy_page_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn copy_page_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = &self.doc else {
             return;
         };
         match page_text(&doc.handle, self.current_page) {
             Ok(text) if !text.trim().is_empty() => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.toast(
-                    NotificationType::Success,
-                    format!("Copied the text of page {}", self.current_page + 1),
-                    window,
-                    cx,
-                );
+                self.show_osd(format!("Copied the text of page {}", self.current_page + 1), cx);
             }
-            _ => self.toast(
-                NotificationType::Info,
-                "This page has no selectable text.",
-                window,
-                cx,
-            ),
+            _ => self.show_osd("This page has no selectable text.", cx),
         }
     }
 }
