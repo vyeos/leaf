@@ -1,0 +1,60 @@
+# Builds and tests Quire on every system on each push and pull request, so a
+# change that breaks one platform's backend shows up before a release.
+#
+# The PDF tests need PDFium: each job downloads the same build the release
+# uses and points QUIRE_PDFIUM_DIR at it (see src/pdf/engine.rs).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Keep in step with release.yml.
+env:
+  PDFIUM_VERSION: chromium/8125
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            pdfium: pdfium-win-x64.tgz
+            lib: bin
+          - os: ubuntu-22.04
+            pdfium: pdfium-linux-x64.tgz
+            lib: lib
+          - os: macos-latest
+            pdfium: pdfium-mac-univ.tgz
+            lib: lib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download PDFium
+        shell: bash
+        run: |
+          curl -fsSL -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_VERSION}/${{ matrix.pdfium }}"
+          mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
+          dir="$PWD"
+          if [ "$RUNNER_OS" = Windows ]; then dir=$(cygpath -m "$PWD"); fi
+          echo "QUIRE_PDFIUM_DIR=$dir/pdfium/${{ matrix.lib }}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Test
+        run: cargo test --locked --bins
