@@ -1,5 +1,5 @@
 //! Small building blocks shared by the UI regions: buttons, labels, keys,
-//! tooltips, the on-screen message. Copied from Glint; sizes and radii follow
+//! tooltips, the on-screen message. Copied from Still; sizes and radii follow
 //! docs/DESIGN.md.
 
 use std::time::Duration;
@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 use crate::theme::{self, MONO_FONT, UI_FONT};
 
 pub fn brand_mark() -> impl IntoElement {
-    svg().flex_none().path("icons/quire.svg").size(px(15.)).text_color(theme::accent())
+    svg().flex_none().path("icons/leaf.svg").size(px(15.)).text_color(theme::accent())
 }
 
 /// Small label in tracked capitals. GPUI has no letter spacing, so each letter is its own box.

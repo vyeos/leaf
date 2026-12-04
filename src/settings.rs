@@ -71,21 +71,27 @@ impl Default for Settings {
 impl Settings {
     /// The per-user settings folder for this system:
     ///
-    /// - Windows: `%APPDATA%\Quire`
-    /// - macOS: `~/Library/Application Support/Quire`
-    /// - Linux and others: `$XDG_CONFIG_HOME/quire`, or `~/.config/quire`
+    /// - Windows: `%APPDATA%\Leaf`
+    /// - macOS: `~/Library/Application Support/Leaf`
+    /// - Linux and others: `$XDG_CONFIG_HOME/leaf`, or `~/.config/leaf`
     fn config_dir() -> Option<PathBuf> {
+        Self::config_dir_named("Leaf", "leaf")
+    }
+
+    /// The settings folder an app with this name uses on this system:
+    /// `title` on Windows and macOS, `lower` on Linux.
+    fn config_dir_named(title: &str, lower: &str) -> Option<PathBuf> {
         let home = || std::env::var_os("HOME").map(PathBuf::from);
         if cfg!(target_os = "windows") {
-            std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Quire"))
+            std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(title))
         } else if cfg!(target_os = "macos") {
-            home().map(|h| h.join("Library/Application Support/Quire"))
+            home().map(|h| h.join("Library/Application Support").join(title))
         } else {
             std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .filter(|d| d.is_absolute())
                 .or_else(|| home().map(|h| h.join(".config")))
-                .map(|d| d.join("quire"))
+                .map(|d| d.join(lower))
         }
     }
 
@@ -93,17 +99,20 @@ impl Settings {
         Some(Self::config_dir()?.join("state.txt"))
     }
 
-    /// Where builds from before the rename to Quire kept their state.
-    fn legacy_file_path() -> Option<PathBuf> {
-        let base = std::env::var_os("APPDATA")
+    /// Where earlier builds kept their state, newest name first: Quire, then
+    /// rust-pdf. Read only until Leaf saves its own file.
+    fn legacy_file_paths() -> [Option<PathBuf>; 2] {
+        let quire = Self::config_dir_named("Quire", "quire").map(|d| d.join("state.txt"));
+        let rust_pdf = std::env::var_os("APPDATA")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("rust-pdf").join("state.txt"))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .map(|base| base.join("rust-pdf").join("state.txt"));
+        [quire, rust_pdf]
     }
 
     pub fn load() -> Self {
-        [Self::file_path(), Self::legacy_file_path()]
-            .into_iter()
+        std::iter::once(Self::file_path())
+            .chain(Self::legacy_file_paths())
             .flatten()
             .find_map(|p| fs::read_to_string(p).ok())
             .map(|text| Self::parse(&text))

@@ -1,4 +1,4 @@
-# Builds Quire's installers for Windows, Linux and macOS and publishes them as
+# Builds Leaf's installers for Windows, Linux and macOS and publishes them as
 # a GitHub release. Runs when a version tag is pushed (git tag v0.1.0 && git
 # push origin v0.1.0), or by hand from the Actions tab, which builds and tests
 # everything and keeps the files as workflow artifacts without publishing.
@@ -6,11 +6,11 @@
 # Release files (scripts/install.ps1, scripts/install.sh and the README link to
 # these names, so keep them in step):
 #
-#   quire-windows-x64-setup.exe  installer: Start menu, Open with, PATH, uninstall
-#   quire-windows-x64.zip        portable: unzip and run quire.exe
-#   quire-linux-x64.deb / .rpm   packages for Debian/Ubuntu and Fedora/openSUSE
-#   quire-linux-x64.tar.gz       any distribution, used by install.sh
-#   quire-macos.dmg              Quire.app, universal (Apple Silicon and Intel)
+#   leaf-windows-x64-setup.exe  installer: Start menu, Open with, PATH, uninstall
+#   leaf-windows-x64.zip        portable: unzip and run leaf.exe
+#   leaf-linux-x64.deb / .rpm   packages for Debian/Ubuntu and Fedora/openSUSE
+#   leaf-linux-x64.tar.gz       any distribution, used by install.sh
+#   leaf-macos.dmg              Leaf.app, universal (Apple Silicon and Intel)
 #
 # Every job installs what it built on the runner, checks it, and uninstalls it.
 
@@ -21,7 +21,7 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-# The PDFium build Quire is tested with. pdfium-render's `pdfium_latest`
+# The PDFium build Leaf is tested with. pdfium-render's `pdfium_latest`
 # feature targets this build; bump the two together.
 env:
   PDFIUM_VERSION: chromium/8125
@@ -51,10 +51,10 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist\quire | Out-Null
-          Copy-Item target\release\quire.exe, pdfium\bin\pdfium.dll dist\quire\
-          Copy-Item pdfium\LICENSE dist\quire\PDFium-LICENSE
-          Compress-Archive -Path dist\quire\* -DestinationPath dist\quire-windows-x64.zip
+          New-Item -ItemType Directory dist\leaf | Out-Null
+          Copy-Item target\release\leaf.exe, pdfium\bin\pdfium.dll dist\leaf\
+          Copy-Item pdfium\LICENSE dist\leaf\PDFium-LICENSE
+          Compress-Archive -Path dist\leaf\* -DestinationPath dist\leaf-windows-x64.zip
 
       - name: Installer
         shell: pwsh
@@ -65,37 +65,37 @@ jobs:
           Start-Process ".\$inno" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/ALLUSERS" -Wait
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
-          $icon = (Get-ChildItem target\release\build -Recurse -Filter quire.ico | Select-Object -First 1).FullName
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\dist\quire" "/DIconFile=$icon" "/DOutputDir=$PWD\dist" installer\windows\quire.iss
+          $icon = (Get-ChildItem target\release\build -Recurse -Filter leaf.ico | Select-Object -First 1).FullName
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\dist\leaf" "/DIconFile=$icon" "/DOutputDir=$PWD\dist" installer\windows\leaf.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
       - name: Test install and uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          ./scripts/install.ps1 -Installer dist\quire-windows-x64-setup.exe
-          $dir = "$env:LOCALAPPDATA\Programs\Quire"
-          foreach ($f in "$dir\quire.exe", "$dir\pdfium.dll", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Quire.lnk") {
+          ./scripts/install.ps1 -Installer dist\leaf-windows-x64-setup.exe
+          $dir = "$env:LOCALAPPDATA\Programs\Leaf"
+          foreach ($f in "$dir\leaf.exe", "$dir\pdfium.dll", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Leaf.lnk") {
             if (-not (Test-Path $f)) { throw "missing after install: $f" }
           }
-          if (-not (Test-Path "HKCU:\Software\Classes\Quire.PDF\shell\open\command")) { throw "no Open with entry" }
+          if (-not (Test-Path "HKCU:\Software\Classes\Leaf.PDF\shell\open\command")) { throw "no Open with entry" }
           if (([Environment]::GetEnvironmentVariable("Path", "User") -split ";") -notcontains $dir) { throw "not on PATH" }
           # The runner may have no GPU to open a window with, so this only warns.
-          $p = Start-Process "$dir\quire.exe" -PassThru
+          $p = Start-Process "$dir\leaf.exe" -PassThru
           Start-Sleep 5
-          if ($p.HasExited) { Write-Host "::warning::quire.exe exited straight away with code $($p.ExitCode)" }
+          if ($p.HasExited) { Write-Host "::warning::leaf.exe exited straight away with code $($p.ExitCode)" }
           else { $p | Stop-Process }
           ./scripts/install.ps1 -Uninstall
-          if (Test-Path "$dir\quire.exe") { throw "quire.exe still there after uninstall" }
-          if (Test-Path "HKCU:\Software\Classes\Quire.PDF") { throw "Open with entry still there after uninstall" }
+          if (Test-Path "$dir\leaf.exe") { throw "leaf.exe still there after uninstall" }
+          if (Test-Path "HKCU:\Software\Classes\Leaf.PDF") { throw "Open with entry still there after uninstall" }
           if (([Environment]::GetEnvironmentVariable("Path", "User") -split ";") -contains $dir) { throw "still on PATH after uninstall" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            dist/quire-windows-x64-setup.exe
-            dist/quire-windows-x64.zip
+            dist/leaf-windows-x64-setup.exe
+            dist/leaf-windows-x64.zip
 
   linux:
     runs-on: ubuntu-22.04 # older glibc, so the binary runs on more distributions
@@ -124,43 +124,43 @@ jobs:
       - name: Packages
         run: |
           export VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          mkdir -p dist/quire
-          nfpm package -f installer/linux/nfpm.yaml -p deb -t dist/quire-linux-x64.deb
-          nfpm package -f installer/linux/nfpm.yaml -p rpm -t dist/quire-linux-x64.rpm
-          install -m755 target/release/quire dist/quire/quire
-          install -m644 pdfium/lib/libpdfium.so dist/quire/libpdfium.so
-          install -m644 pdfium/LICENSE dist/quire/PDFium-LICENSE
-          install -m644 assets/linux/quire.desktop dist/quire/quire.desktop
-          install -m644 assets/brand/logo.svg dist/quire/quire.svg
-          tar -czf dist/quire-linux-x64.tar.gz -C dist quire
-          rpm -qpl dist/quire-linux-x64.rpm
+          mkdir -p dist/leaf
+          nfpm package -f installer/linux/nfpm.yaml -p deb -t dist/leaf-linux-x64.deb
+          nfpm package -f installer/linux/nfpm.yaml -p rpm -t dist/leaf-linux-x64.rpm
+          install -m755 target/release/leaf dist/leaf/leaf
+          install -m644 pdfium/lib/libpdfium.so dist/leaf/libpdfium.so
+          install -m644 pdfium/LICENSE dist/leaf/PDFium-LICENSE
+          install -m644 assets/linux/leaf.desktop dist/leaf/leaf.desktop
+          install -m644 assets/brand/logo.svg dist/leaf/leaf.svg
+          tar -czf dist/leaf-linux-x64.tar.gz -C dist leaf
+          rpm -qpl dist/leaf-linux-x64.rpm
 
       - name: Test the .deb
         run: |
-          sudo apt-get install -y ./dist/quire-linux-x64.deb
-          test -x /usr/bin/quire
-          test -f /usr/lib/quire/libpdfium.so
-          test -f /usr/share/applications/quire.desktop
-          if ldd /usr/bin/quire /usr/lib/quire/libpdfium.so | grep "not found"; then exit 1; fi
-          sudo apt-get remove -y quire
-          test ! -e /usr/bin/quire
+          sudo apt-get install -y ./dist/leaf-linux-x64.deb
+          test -x /usr/bin/leaf
+          test -f /usr/lib/leaf/libpdfium.so
+          test -f /usr/share/applications/leaf.desktop
+          if ldd /usr/bin/leaf /usr/lib/leaf/libpdfium.so | grep "not found"; then exit 1; fi
+          sudo apt-get remove -y leaf
+          test ! -e /usr/bin/leaf
 
       - name: Test install.sh
         run: |
-          sh scripts/install.sh --archive dist/quire-linux-x64.tar.gz
-          test -x ~/.local/bin/quire
-          test -f ~/.local/lib/quire/libpdfium.so
-          test -f ~/.local/share/applications/quire.desktop
+          sh scripts/install.sh --archive dist/leaf-linux-x64.tar.gz
+          test -x ~/.local/bin/leaf
+          test -f ~/.local/lib/leaf/libpdfium.so
+          test -f ~/.local/share/applications/leaf.desktop
           sh scripts/install.sh --uninstall
-          test ! -e ~/.local/bin/quire
+          test ! -e ~/.local/bin/leaf
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: |
-            dist/quire-linux-x64.deb
-            dist/quire-linux-x64.rpm
-            dist/quire-linux-x64.tar.gz
+            dist/leaf-linux-x64.deb
+            dist/leaf-linux-x64.rpm
+            dist/leaf-linux-x64.tar.gz
 
   macos:
     runs-on: macos-latest
@@ -176,8 +176,8 @@ jobs:
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
           mkdir -p target/release
-          lipo -create -output target/release/quire \
-            target/aarch64-apple-darwin/release/quire target/x86_64-apple-darwin/release/quire
+          lipo -create -output target/release/leaf \
+            target/aarch64-apple-darwin/release/leaf target/x86_64-apple-darwin/release/leaf
 
       - name: Download PDFium
         run: |
@@ -187,25 +187,25 @@ jobs:
       - name: Disk image
         run: |
           mkdir -p dist/dmg
-          sh scripts/macos-bundle.sh target/release/quire pdfium dist/dmg/Quire.app
-          lipo -info dist/dmg/Quire.app/Contents/MacOS/quire
-          codesign --verify --deep --strict dist/dmg/Quire.app
+          sh scripts/macos-bundle.sh target/release/leaf pdfium dist/dmg/Leaf.app
+          lipo -info dist/dmg/Leaf.app/Contents/MacOS/leaf
+          codesign --verify --deep --strict dist/dmg/Leaf.app
           ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname Quire -srcfolder dist/dmg -ov -format UDZO dist/quire-macos.dmg
+          hdiutil create -volname Leaf -srcfolder dist/dmg -ov -format UDZO dist/leaf-macos.dmg
 
       - name: Test install.sh
         run: |
-          sh scripts/install.sh --archive dist/quire-macos.dmg
-          test -x ~/Applications/Quire.app/Contents/MacOS/quire
-          test -f ~/Applications/Quire.app/Contents/Frameworks/libpdfium.dylib
-          test -L ~/.local/bin/quire
+          sh scripts/install.sh --archive dist/leaf-macos.dmg
+          test -x ~/Applications/Leaf.app/Contents/MacOS/leaf
+          test -f ~/Applications/Leaf.app/Contents/Frameworks/libpdfium.dylib
+          test -L ~/.local/bin/leaf
           sh scripts/install.sh --uninstall
-          test ! -e ~/Applications/Quire.app
+          test ! -e ~/Applications/Leaf.app
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/quire-macos.dmg
+          path: dist/leaf-macos.dmg
 
   release:
     needs: [windows, linux, macos]
@@ -221,4 +221,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "Quire ${GITHUB_REF_NAME#v}" --generate-notes
+            --title "Leaf ${GITHUB_REF_NAME#v}" --generate-notes

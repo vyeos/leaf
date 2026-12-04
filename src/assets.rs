@@ -1,5 +1,5 @@
-//! Icons compiled into the binary, so Quire is a single self-contained exe.
-//! The icons are drawn for Quire in the house hairline style (see docs/DESIGN.md).
+//! Icons compiled into the binary, so Leaf is a single self-contained exe.
+//! The icons are drawn for Leaf in the house hairline style (see docs/DESIGN.md).
 
 use std::borrow::Cow;
 
@@ -16,7 +16,7 @@ macro_rules! icons {
 
 icons!(
     "alert", "check", "close", "copy", "document", "down", "folder", "fullscreen", "fullscreen-exit", "info",
-    "keyboard", "lock", "more", "next", "page-text", "prev", "quire", "save", "search", "sidebar", "up", "view",
+    "keyboard", "lock", "more", "next", "page-text", "prev", "leaf", "save", "search", "sidebar", "up", "view",
     "win-close", "win-max", "win-min", "win-restore", "zoom-in", "zoom-out",
 );
 
@@ -57,7 +57,7 @@ mod tests {
         for (path, bytes) in ICONS {
             let svg = std::str::from_utf8(bytes).unwrap();
             assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{path}: 24 px view box");
-            if path.ends_with("quire.svg") || path.contains("/win-") {
+            if path.ends_with("leaf.svg") || path.contains("/win-") {
                 continue;
             }
             assert!(svg.contains(r#"fill="none""#), "{path}: no fill");

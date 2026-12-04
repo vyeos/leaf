@@ -1,4 +1,4 @@
-//! Colors, fonts and sizes. The house's cool charcoal neutrals with Quire's
+//! Colors, fonts and sizes. The house's cool charcoal neutrals with Leaf's
 //! amber accent (see docs/DESIGN.md). Only the chrome uses these: the pages
 //! keep their own reading tones (`pdf::PageTone`).
 
@@ -53,7 +53,7 @@ pub fn text_muted() -> Hsla {
 pub fn text_faint() -> Hsla {
     hsla(rgb(0x6b7280))
 }
-/// The accent: Quire's amber.
+/// The accent: Leaf's amber.
 pub fn accent() -> Hsla {
     hsla(rgb(0xe5a34b))
 }

@@ -286,7 +286,7 @@ impl PdfViewer {
             _render_task: render_task,
         };
 
-        // Open the file given on the command line (`quire file.pdf`, or a
+        // Open the file given on the command line (`leaf file.pdf`, or a
         // desktop "Open with"); otherwise start on the welcome page, which
         // lists recent files.
         let from_args = std::env::args_os()

@@ -16,17 +16,17 @@ pub static PDFIUM_MUTEX: Mutex<()> = Mutex::new(());
 
 /// Folders searched for the PDFium library (`pdfium.dll`, `libpdfium.dylib` or
 /// `libpdfium.so`), in order. They are based on where the executable is, not
-/// on the folder Quire was started from:
+/// on the folder Leaf was started from:
 ///
-/// - `QUIRE_PDFIUM_DIR`, if set
+/// - `LEAF_PDFIUM_DIR`, if set
 /// - next to the executable, and up to three folders above it, which covers a
-///   copy in the project folder during `cargo run` (`target/<profile>/quire`)
+///   copy in the project folder during `cargo run` (`target/<profile>/leaf`)
 /// - `../Frameworks` and `../Resources` inside a macOS `.app` bundle
-/// - `../lib` and `../lib/quire` for a Linux install (`<prefix>/bin/quire`)
+/// - `../lib` and `../lib/leaf` for a Linux install (`<prefix>/bin/leaf`)
 /// - the current folder
 fn library_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("QUIRE_PDFIUM_DIR") {
+    if let Some(dir) = std::env::var_os("LEAF_PDFIUM_DIR") {
         dirs.push(PathBuf::from(dir));
     }
     if let Some(exe_dir) = std::env::current_exe()
@@ -38,7 +38,7 @@ fn library_dirs() -> Vec<PathBuf> {
         dirs.push(exe_dir.join("../Frameworks"));
         dirs.push(exe_dir.join("../Resources"));
         dirs.push(exe_dir.join("../lib"));
-        dirs.push(exe_dir.join("../lib/quire"));
+        dirs.push(exe_dir.join("../lib/leaf"));
     }
     dirs.push(PathBuf::from("."));
     dirs
@@ -57,7 +57,7 @@ pub fn get_pdfium() -> anyhow::Result<&'static Pdfium> {
             .unwrap_or_else(Pdfium::bind_to_system_library)
             .map_err(|e| {
                 format!(
-                    "{} was not found next to Quire or on the system ({e})",
+                    "{} was not found next to Leaf or on the system ({e})",
                     Pdfium::pdfium_platform_library_name().to_string_lossy()
                 )
             })?;

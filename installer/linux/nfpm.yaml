@@ -1,14 +1,19 @@
-# nfpm config for Quire's Linux packages (quire-linux-x64.deb and .rpm).
-# The release workflow runs it from the repository root after building Quire
+# nfpm config for Leaf's Linux packages (leaf-linux-x64.deb and .rpm).
+# The release workflow runs it from the repository root after building Leaf
 # and extracting PDFium into ./pdfium:
 #
-#   VERSION=0.1.0 nfpm package -f installer/linux/nfpm.yaml -p deb -t quire-linux-x64.deb
+#   VERSION=0.1.0 nfpm package -f installer/linux/nfpm.yaml -p deb -t leaf-linux-x64.deb
 #
 # Installs to /usr: the app menu entry and icon, "Open With" for PDFs, and
-# `quire` on PATH. Quire finds PDFium in /usr/lib/quire (../lib/quire from
-# /usr/bin). Remove with the package manager (sudo apt remove quire).
+# `leaf` on PATH. Leaf finds PDFium in /usr/lib/leaf (../lib/leaf from
+# /usr/bin). Remove with the package manager (sudo apt remove leaf).
 
-name: quire
+name: leaf
+# Renamed from quire: installing leaf removes the old package.
+replaces:
+  - quire
+conflicts:
+  - quire
 arch: amd64
 platform: linux
 version: ${VERSION}
@@ -19,33 +24,33 @@ priority: optional
 maintainer: vyeos
 description: |
   A calm, fast PDF reader.
-  Quire reads PDFs with PDFium and draws them with GPUI: thumbnails and
+  Leaf reads PDFs with PDFium and draws them with GPUI: thumbnails and
   outline sidebar, find, text selection, and light, dark and sepia pages.
-homepage: https://github.com/vyeos/quire
+homepage: https://github.com/vyeos/leaf
 
 contents:
-  - src: target/release/quire
-    dst: /usr/bin/quire
+  - src: target/release/leaf
+    dst: /usr/bin/leaf
     file_info:
       mode: 0755
   - src: pdfium/lib/libpdfium.so
-    dst: /usr/lib/quire/libpdfium.so
+    dst: /usr/lib/leaf/libpdfium.so
     file_info:
       mode: 0644
   - src: pdfium/LICENSE
-    dst: /usr/share/doc/quire/PDFium-LICENSE
+    dst: /usr/share/doc/leaf/PDFium-LICENSE
     file_info:
       mode: 0644
-  - src: assets/linux/quire.desktop
-    dst: /usr/share/applications/quire.desktop
+  - src: assets/linux/leaf.desktop
+    dst: /usr/share/applications/leaf.desktop
     file_info:
       mode: 0644
   - src: assets/brand/logo.svg
-    dst: /usr/share/icons/hicolor/scalable/apps/quire.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/leaf.svg
     file_info:
       mode: 0644
   - src: assets/brand/icon-512.png
-    dst: /usr/share/icons/hicolor/512x512/apps/quire.png
+    dst: /usr/share/icons/hicolor/512x512/apps/leaf.png
     file_info:
       mode: 0644
 

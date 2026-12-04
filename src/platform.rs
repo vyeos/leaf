@@ -2,15 +2,15 @@
 //! the app id, the macOS menu bar and Dock icon, Quit, and "Open with" paths.
 //!
 //! Windows takes its icon from the executable (see `build.rs`). Linux
-//! desktops match the window's app id, `quire`, to the installed
-//! `quire.desktop` file (see the README).
+//! desktops match the window's app id, `leaf`, to the installed
+//! `leaf.desktop` file (see the README).
 
 use gpui::{App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
 
-actions!(quire, [Quit]);
+actions!(leaf, [Quit]);
 
 /// The window's app id on Linux. It must match the name of the `.desktop` file.
-pub const APP_ID: &str = "quire";
+pub const APP_ID: &str = "leaf";
 
 /// The 512×512 app icon, rendered from `assets/brand/logo.svg` by `build.rs`.
 #[cfg(target_os = "macos")]
@@ -23,11 +23,11 @@ pub fn init(cx: &mut App) {
 
     if cfg!(target_os = "macos") {
         cx.set_menus(vec![Menu {
-            name: "Quire".into(),
+            name: "Leaf".into(),
             items: vec![
                 MenuItem::os_submenu("Services", SystemMenuType::Services),
                 MenuItem::separator(),
-                MenuItem::action("Quit Quire", Quit),
+                MenuItem::action("Quit Leaf", Quit),
             ],
         }]);
     }

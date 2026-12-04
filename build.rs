@@ -28,7 +28,7 @@ fn main() {
 }
 
 fn embed_windows_icon(out_dir: &std::path::Path) {
-    let ico_path = out_dir.join("quire.ico");
+    let ico_path = out_dir.join("leaf.ico");
 
     let mut icon = ico::IconDir::new(ico::ResourceType::Icon);
     for (size, svg) in [
@@ -49,7 +49,7 @@ fn embed_windows_icon(out_dir: &std::path::Path) {
     icon.write(fs::File::create(&ico_path).expect("create .ico"))
         .expect("write .ico");
 
-    let rc_path = out_dir.join("quire.rc");
+    let rc_path = out_dir.join("leaf.rc");
     let ico_literal = ico_path.display().to_string().replace('\\', "\\\\");
     fs::write(&rc_path, format!("1 ICON \"{ico_literal}\"\n")).expect("write .rc");
     embed_resource::compile(&rc_path, embed_resource::NONE)

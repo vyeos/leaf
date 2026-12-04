@@ -1,8 +1,8 @@
-# Builds and tests Quire on every system on each push and pull request, so a
+# Builds and tests Leaf on every system on each push and pull request, so a
 # change that breaks one platform's backend shows up before a release.
 #
 # The PDF tests need PDFium: each job downloads the same build the release
-# uses and points QUIRE_PDFIUM_DIR at it (see src/pdf/engine.rs).
+# uses and points LEAF_PDFIUM_DIR at it (see src/pdf/engine.rs).
 
 name: CI
 
@@ -51,7 +51,7 @@ jobs:
           mkdir pdfium && tar -xzf pdfium.tgz -C pdfium
           dir="$PWD"
           if [ "$RUNNER_OS" = Windows ]; then dir=$(cygpath -m "$PWD"); fi
-          echo "QUIRE_PDFIUM_DIR=$dir/pdfium/${{ matrix.lib }}" >> "$GITHUB_ENV"
+          echo "LEAF_PDFIUM_DIR=$dir/pdfium/${{ matrix.lib }}" >> "$GITHUB_ENV"
 
       - name: Build
         run: cargo build --locked

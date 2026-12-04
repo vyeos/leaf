@@ -1,7 +1,7 @@
 //! A single-line text input: the find box, the page number and the password.
 //!
 //! Ported from GPUI's own text-input example (`examples/input.rs` in gpui
-//! 0.2.2), with what Quire needs on top: house styling, a placeholder,
+//! 0.2.2), with what Leaf needs on top: house styling, a placeholder,
 //! horizontal scrolling for long text, masking for passwords, Enter / Shift
 //! Enter, and events for the owner ([`InputEvent`]).
 //!

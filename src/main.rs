@@ -1,4 +1,4 @@
-//! Quire: a calm, fast PDF reader.
+//! Leaf: a calm, fast PDF reader.
 //!
 //! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
 //! - [`viewer`]: viewer state and behaviour
@@ -8,7 +8,7 @@
 //! - [`assets`]: embedded icons and fonts
 //! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
 
-// Release builds on Windows are GUI apps, so opening Quire (or a PDF with it)
+// Release builds on Windows are GUI apps, so opening Leaf (or a PDF with it)
 // doesn't also open a terminal window. Debug builds keep the console for logs.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -31,7 +31,7 @@ use crate::viewer::PdfViewer;
 fn main() {
     let app = Application::new().with_assets(Assets);
 
-    // On macOS, "Open with Quire" and double-clicking a PDF arrive as an
+    // On macOS, "Open with Leaf" and double-clicking a PDF arrive as an
     // event rather than as a command-line argument. Queue the files until the
     // window is there to open them.
     let (open_tx, open_rx) = flume::unbounded::<Vec<String>>();
@@ -43,12 +43,12 @@ fn main() {
         if let Err(err) =
             cx.text_system().add_fonts(assets::FONTS.iter().map(|bytes| std::borrow::Cow::Borrowed(*bytes)).collect())
         {
-            eprintln!("quire: could not load the bundled fonts: {err}");
+            eprintln!("leaf: could not load the bundled fonts: {err}");
         }
         ui::input::bind_input_keys(cx);
         viewer::keys::bind_keys(cx);
         platform::init(cx);
-        // Quire has one window, so closing it quits on macOS too.
+        // Leaf has one window, so closing it quits on macOS too.
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -60,7 +60,7 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Quire".into()),
+                title: Some("Leaf".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(13.), px(13.))),
             }),

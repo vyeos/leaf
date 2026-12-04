@@ -1,12 +1,12 @@
 # Architecture
 
-How Quire is built, and what keeps it fast. Quire follows the same house
-architecture as [Glint](https://github.com/vyeos/glint/blob/main/docs/ARCHITECTURE.md)
-and [Ember](https://github.com/vyeos/ember/blob/main/docs/ARCHITECTURE.md);
-this copy describes it as Quire uses it, with what is specific to a PDF
+How Leaf is built, and what keeps it fast. Leaf follows the same house
+architecture as [Still](https://github.com/vyeos/still/blob/main/docs/ARCHITECTURE.md)
+and [Reel](https://github.com/vyeos/reel/blob/main/docs/ARCHITECTURE.md);
+this copy describes it as Leaf uses it, with what is specific to a PDF
 reader: PDFium, its render worker, and rendering at fixed zoom levels.
 
-| | Quire |
+| | Leaf |
 | --- | --- |
 | Engine | PDFium, a C++ library loaded at run time through `pdfium-render` |
 | Engine runs on | One worker thread for page images (PDFium isn't thread-safe); text and search on the UI thread, under the same lock |
@@ -100,11 +100,11 @@ Rules that keep it navigable:
 once on first use (`pdf/engine.rs`). It is looked for relative to the
 executable, never the working folder:
 
-1. `QUIRE_PDFIUM_DIR`, if set (CI uses this);
+1. `LEAF_PDFIUM_DIR`, if set (CI uses this);
 2. the executable's folder and up to three above it (covers `cargo run`, where
    the library sits in the project folder);
 3. `../Frameworks` and `../Resources` inside a macOS `.app`;
-4. `../lib` and `../lib/quire` for a Linux install;
+4. `../lib` and `../lib/leaf` for a Linux install;
 5. the current folder, then a system-wide copy.
 
 **One lock.** PDFium isn't thread-safe, so every call goes through
@@ -127,7 +127,7 @@ a `Mutex` and `Condvar`:
 
 ## Performance rules
 
-The house rules, as Quire keeps them:
+The house rules, as Leaf keeps them:
 
 1. **Nothing slow on the UI thread.** Page rendering, the slow part, runs on
    the worker. Text extraction and search run on the UI thread under the
@@ -177,7 +177,7 @@ The house rules, as Quire keeps them:
 - `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]`
   in `main.rs`: release builds open no console. That also hides `eprintln!`,
   so debug with a dev build.
-- `platform.rs`: the app id `quire` (it must match the Linux `.desktop`
+- `platform.rs`: the app id `leaf` (it must match the Linux `.desktop`
   file), the macOS menu with Quit, the Dock icon from `build.rs`'s PNG for a
   bare binary, and `file_url_to_path` for "Open with" events.
 - `main.rs`: open the file passed as the first argument, queue macOS
@@ -204,13 +204,13 @@ panic = "abort"
 opt-level = 2
 ```
 
-The same as Glint and Ember. With `panic = "abort"`, a panic on the render
+The same as Still and Reel. With `panic = "abort"`, a panic on the render
 worker ends the app rather than leaving it without page images.
 
 ## Testing
 
 - **Unit tests for everything without a window:** rendering a page through
-  PDFium (`pdf/render.rs`, which needs the library, see `QUIRE_PDFIUM_DIR`),
+  PDFium (`pdf/render.rs`, which needs the library, see `LEAF_PDFIUM_DIR`),
   the page layout and the visible range, settings round trips, file URLs,
   the scroll bar geometry, the password mask's offsets, and the icon rules.
 - CI runs `cargo build --locked` and `cargo test --locked --bins` on Windows,

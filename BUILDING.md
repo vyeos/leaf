@@ -1,13 +1,13 @@
-# Building Quire from source
+# Building Leaf from source
 
-To just use Quire you don't need this: the [README](README.md#install)
+To just use Leaf you don't need this: the [README](README.md#install)
 installs a ready-made build on Windows (x64), Linux (x86-64) and macOS. Build
-from source to work on Quire, or on ARM Windows or Linux.
+from source to work on Leaf, or on ARM Windows or Linux.
 
 The first build takes a few minutes while Rust compiles everything; later
 builds take seconds.
 
-Quire is tested with PDFium build `chromium/8125` from
+Leaf is tested with PDFium build `chromium/8125` from
 [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases).
 The steps below download that one; a much newer PDFium may not work.
 
@@ -28,13 +28,13 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 source "$HOME/.cargo/env"
 ```
 
-**2. Get Quire and PDFium.** This puts Quire in a `quire` folder in your home
+**2. Get Leaf and PDFium.** This puts Leaf in a `leaf` folder in your home
 folder, and picks the right PDFium for Apple Silicon or Intel.
 
 ```sh
 cd ~
-git clone https://github.com/vyeos/quire.git
-cd quire
+git clone https://github.com/vyeos/leaf.git
+cd leaf
 arch=$([ "$(uname -m)" = "arm64" ] && echo arm64 || echo x64)
 curl -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8125/pdfium-mac-$arch.tgz"
 mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium
@@ -44,29 +44,29 @@ cp pdfium/lib/libpdfium.dylib .
 **3. Run it.**
 
 ```sh
-cd ~/quire
+cd ~/leaf
 cargo run --release
 ```
 
-**4. Install it.** This builds `Quire.app` in your Applications folder (with
-PDFium inside it and the Quire icon) and installs it the same way the release
-installer does: Spotlight and Launchpad find Quire, it is in the **Open With**
-menu for PDFs, and `quire` works in any new terminal.
+**4. Install it.** This builds `Leaf.app` in your Applications folder (with
+PDFium inside it and the Leaf icon) and installs it the same way the release
+installer does: Spotlight and Launchpad find Leaf, it is in the **Open With**
+menu for PDFs, and `leaf` works in any new terminal.
 
 ```sh
-cd ~/quire
+cd ~/leaf
 cargo build --release
 mkdir -p dist
-sh scripts/macos-bundle.sh target/release/quire pdfium dist/Quire.app
-hdiutil create -volname Quire -srcfolder dist/Quire.app -ov -format UDZO dist/quire-macos.dmg
-sh scripts/install.sh --archive dist/quire-macos.dmg
+sh scripts/macos-bundle.sh target/release/leaf pdfium dist/Leaf.app
+hdiutil create -volname Leaf -srcfolder dist/Leaf.app -ov -format UDZO dist/leaf-macos.dmg
+sh scripts/install.sh --archive dist/leaf-macos.dmg
 ```
 
 **Updating.** Pull the changes, then run step 4 again. It replaces the
 installed copy.
 
 ```sh
-cd ~/quire
+cd ~/leaf
 git pull
 ```
 
@@ -107,14 +107,14 @@ git pull
   source "$HOME/.cargo/env"
   ```
 
-**2. Get Quire and PDFium.** Set `arch` to `x64` or `arm64` to match your
+**2. Get Leaf and PDFium.** Set `arch` to `x64` or `arm64` to match your
 machine.
 
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/vyeos/quire.git
-cd quire
+git clone https://github.com/vyeos/leaf.git
+cd leaf
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
 curl.exe -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8125/pdfium-win-$arch.tgz"
 New-Item -ItemType Directory -Force pdfium | Out-Null
@@ -125,15 +125,15 @@ Copy-Item pdfium\bin\pdfium.dll .
 Linux:
 
 ```sh
-git clone https://github.com/vyeos/quire.git
-cd quire
+git clone https://github.com/vyeos/leaf.git
+cd leaf
 arch=$([ "$(uname -m)" = "aarch64" ] && echo arm64 || echo x64)
 curl -L -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8125/pdfium-linux-$arch.tgz"
 mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium
 cp pdfium/lib/libpdfium.so .
 ```
 
-**3. Run it** from the `quire` folder:
+**3. Run it** from the `leaf` folder:
 
 ```sh
 cargo run --release
@@ -144,13 +144,13 @@ package it like a release archive and pass it to the installer:
 
 ```sh
 cargo build --release
-mkdir -p dist/quire
-cp target/release/quire pdfium/lib/libpdfium.so dist/quire/
-cp pdfium/LICENSE dist/quire/PDFium-LICENSE
-cp assets/linux/quire.desktop dist/quire/
-cp assets/brand/logo.svg dist/quire/quire.svg
-tar -czf dist/quire-linux.tar.gz -C dist quire
-sh scripts/install.sh --archive dist/quire-linux.tar.gz
+mkdir -p dist/leaf
+cp target/release/leaf pdfium/lib/libpdfium.so dist/leaf/
+cp pdfium/LICENSE dist/leaf/PDFium-LICENSE
+cp assets/linux/leaf.desktop dist/leaf/
+cp assets/brand/logo.svg dist/leaf/leaf.svg
+tar -czf dist/leaf-linux.tar.gz -C dist leaf
+sh scripts/install.sh --archive dist/leaf-linux.tar.gz
 ```
 
 On Windows, build the installer with [Inno Setup 6](https://jrsoftware.org/isdl.php)
@@ -158,27 +158,27 @@ and run it:
 
 ```powershell
 cargo build --release
-New-Item -ItemType Directory -Force dist\quire | Out-Null
-Copy-Item target\release\quire.exe, pdfium.dll dist\quire\
-Copy-Item pdfium\LICENSE dist\quire\PDFium-LICENSE
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\windows\quire.iss
-.\dist\quire-windows-x64-setup.exe
+New-Item -ItemType Directory -Force dist\leaf | Out-Null
+Copy-Item target\release\leaf.exe, pdfium.dll dist\leaf\
+Copy-Item pdfium\LICENSE dist\leaf\PDFium-LICENSE
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\windows\leaf.iss
+.\dist\leaf-windows-x64-setup.exe
 ```
 
 ## If something goes wrong
 
 - **`cargo`, `git` or `winget` is not recognised**: close the terminal and
   open a new one, so it picks up newly installed tools.
-- **"could not find `Cargo.toml`"**: you're not in the Quire folder. Run
-  `cd ~/quire` first.
-- **Quire says PDFium could not be loaded**: the PDFium library isn't in the
-  Quire folder. Redo step 2 from the `cd quire` line.
+- **"could not find `Cargo.toml`"**: you're not in the Leaf folder. Run
+  `cd ~/leaf` first.
+- **Leaf says PDFium could not be loaded**: the PDFium library isn't in the
+  Leaf folder. Redo step 2 from the `cd leaf` line.
 - **macOS blocks `libpdfium.dylib`** (only if you downloaded it with a
-  browser): run `xattr -d com.apple.quarantine ~/quire/libpdfium.dylib`.
+  browser): run `xattr -d com.apple.quarantine ~/leaf/libpdfium.dylib`.
 
-Quire looks for PDFium next to its executable, in the folders above it, and in
+Leaf looks for PDFium next to its executable, in the folders above it, and in
 the folder it was started from. To keep it somewhere else, set the
-`QUIRE_PDFIUM_DIR` environment variable to that folder.
+`LEAF_PDFIUM_DIR` environment variable to that folder.
 
 ## Publishing a release
 

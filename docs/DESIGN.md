@@ -1,11 +1,11 @@
 # Design
 
-How Quire looks and why. Quire follows the same house design as
-[Glint](https://github.com/vyeos/glint/blob/main/docs/DESIGN.md), the image
-viewer, and [Ember](https://github.com/vyeos/ember/blob/main/docs/DESIGN.md),
+How Leaf looks and why. Leaf follows the same house design as
+[Still](https://github.com/vyeos/still/blob/main/docs/DESIGN.md), the image
+viewer, and [Reel](https://github.com/vyeos/reel/blob/main/docs/DESIGN.md),
 the video player. It changes only the parts marked as per-app (the accent
 and the brand mark) and adds what a document needs: the page tones, the
-sidebar and the find bar. This copy describes the rules as Quire uses them.
+sidebar and the find bar. This copy describes the rules as Leaf uses them.
 
 ## Principles
 
@@ -23,7 +23,7 @@ sidebar and the find bar. This copy describes the rules as Quire uses them.
 5. **Everything has a key.** Every action has a shortcut. Tooltips and menu
    rows name it, and `?` opens the full list.
 6. **One self-contained binary**, plus PDFium beside it. Icons and fonts are
-   compiled in, so Quire looks the same on every machine and needs no
+   compiled in, so Leaf looks the same on every machine and needs no
    installed fonts.
 7. **The page keeps its own look.** Only the chrome follows the house. Pages
    are shown in the reader's chosen tone (light, dark or sepia) and never
@@ -43,7 +43,7 @@ sidebar and the find bar. This copy describes the rules as Quire uses them.
   `cx.text_system().add_fonts(...)` (see `src/assets.rs` and `src/main.rs`).
 - **Windows quirk:** DirectWrite lists the semi-condensed cut under the
   family "Barlow" with a narrower stretch, and GPUI looks fonts up at normal
-  stretch. Quire asks for `"Barlow"` on Windows and `"Barlow Semi Condensed"`
+  stretch. Leaf asks for `"Barlow"` on Windows and `"Barlow Semi Condensed"`
   elsewhere (see `src/theme.rs`).
 - GPUI has no letter spacing, so tracked capitals are built letter by letter
   (`label()` in `src/ui/widgets.rs`: 1.5 px between letters, 6 px between
@@ -65,12 +65,12 @@ Drawn for the app in a hairline style, in `assets/icons`, and compiled in by
 - Colors come from the element (`text_color`), never from the SVG.
 - The window caption buttons (minimize, maximize, close) are thinner still
   (1 px) and follow the platform's look.
-- The brand mark (`quire.svg`, a page with a folded corner) is the one filled
+- The brand mark (`leaf.svg`, a page with a folded corner) is the one filled
   icon, drawn at 15 px in the accent.
 
 ## Color
 
-Cool charcoal surfaces shared with Glint and Ember, and Quire's amber accent.
+Cool charcoal surfaces shared with Still and Reel, and Leaf's amber accent.
 
 | Token | Hex | Use |
 | --- | --- | --- |
@@ -143,13 +143,13 @@ paper tones rather than on the chrome:
 +-----------------------------------------------------------------+  control bar
 ```
 
-**Title bar: drawn by Quire.** The window has a transparent system title bar
-and Quire draws its own in the chrome color (`src/ui/titlebar.rs`):
+**Title bar: drawn by Leaf.** The window has a transparent system title bar
+and Leaf draws its own in the chrome color (`src/ui/titlebar.rs`):
 
 - Windows: the caption buttons are hit-test areas (`window_control_area`)
   that the system treats as native, so snapping and the maximize flyout work.
 - macOS: the system's traffic lights sit over the bar, with 80 px left free.
-- Linux: Quire asks for server-side decorations. Where the compositor refuses
+- Linux: Leaf asks for server-side decorations. Where the compositor refuses
   (GNOME on Wayland), it draws the caption buttons and starts window moves
   itself.
 - Contents: the brand mark, the file name (the full path in its tooltip), the
@@ -186,8 +186,8 @@ content from the right edge with a scrim behind, grouped into Document, Pages
 and View. **Dialogs** (properties, password) are centered over a scrim, with
 a 44 px header and a close button.
 
-**Full screen:** the title bar hides and the pages take its room. (Glint and
-Ember also float and fade their bars; Quire keeps its control bar, which
+**Full screen:** the title bar hides and the pages take its room. (Still and
+Reel also float and fade their bars; Leaf keeps its control bar, which
 holds the page box.)
 
 **Drag and drop:** dropping a PDF anywhere opens it. While dragging, an
@@ -224,7 +224,7 @@ ring is an overlay, so it takes no room when nothing is being dragged.
 
 ## Building blocks
 
-In `src/ui/widgets.rs` unless noted, copied from Glint:
+In `src/ui/widgets.rs` unless noted, copied from Still:
 
 | Widget | What it is |
 | --- | --- |
@@ -237,7 +237,7 @@ In `src/ui/widgets.rs` unless noted, copied from Glint:
 | `tip` | Tooltip: label plus its `kbd` |
 | `osd` | On-screen message, top-left of the content, mono, scrim behind |
 | `loading_line` | The indeterminate line |
-| `brand_mark` | Quire's mark, 15 px, in the accent |
+| `brand_mark` | Leaf's mark, 15 px, in the accent |
 | `TextInput` (`ui/input.rs`) | GPUI's text-input example, ported: selection, clipboard, IME, masking for passwords |
 | `menu::panel` / `menu::row` (`ui/menu.rs`) | Menu surface and a row with a tick column and its shortcut |
 | `scrollbar` (`ui/scrollbar.rs`) | 6 px thumb in a 10 px hit area; drag it or press the track |

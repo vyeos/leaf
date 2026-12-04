@@ -1,8 +1,8 @@
 # Releasing
 
-How Quire is built, packaged and published. Quire uses the same release
-setup as [Glint](https://github.com/vyeos/glint/blob/main/docs/RELEASE.md)
-and [Ember](https://github.com/vyeos/ember/blob/main/docs/RELEASE.md), plus
+How Leaf is built, packaged and published. Leaf uses the same release
+setup as [Still](https://github.com/vyeos/still/blob/main/docs/RELEASE.md)
+and [Reel](https://github.com/vyeos/reel/blob/main/docs/RELEASE.md), plus
 one thing they don't need: PDFium, a native library that ships with the
 binary (see [Shipping PDFium](#shipping-pdfium)). For building from source,
 see [BUILDING.md](../BUILDING.md).
@@ -27,12 +27,12 @@ see [BUILDING.md](../BUILDING.md).
 
 | File | Platform | What it is |
 | --- | --- | --- |
-| `quire-windows-x64-setup.exe` | Windows | Inno Setup installer: Start menu, Open with for PDFs, `PATH`, Settings > Apps entry |
-| `quire-windows-x64.zip` | Windows | Portable: `quire.exe`, `pdfium.dll` and `PDFium-LICENSE`; unzip and run |
-| `quire-linux-x64.deb` | Debian, Ubuntu | nfpm package installing to `/usr` |
-| `quire-linux-x64.rpm` | Fedora, openSUSE | Same contents as the `.deb` |
-| `quire-linux-x64.tar.gz` | Any Linux | Binary, `libpdfium.so`, `.desktop` file and icon, used by `install.sh` |
-| `quire-macos.dmg` | macOS | Universal `Quire.app` (Apple Silicon and Intel) with PDFium inside, ad-hoc signed |
+| `leaf-windows-x64-setup.exe` | Windows | Inno Setup installer: Start menu, Open with for PDFs, `PATH`, Settings > Apps entry |
+| `leaf-windows-x64.zip` | Windows | Portable: `leaf.exe`, `pdfium.dll` and `PDFium-LICENSE`; unzip and run |
+| `leaf-linux-x64.deb` | Debian, Ubuntu | nfpm package installing to `/usr` |
+| `leaf-linux-x64.rpm` | Fedora, openSUSE | Same contents as the `.deb` |
+| `leaf-linux-x64.tar.gz` | Any Linux | Binary, `libpdfium.so`, `.desktop` file and icon, used by `install.sh` |
+| `leaf-macos.dmg` | macOS | Universal `Leaf.app` (Apple Silicon and Intel) with PDFium inside, ad-hoc signed |
 
 Keep this table, the header comment in `release.yml`, the install scripts
 and the README's download links in step whenever a name changes.
@@ -42,16 +42,16 @@ and the README's download links in step whenever a name changes.
 ```text
 .github/workflows/ci.yml        build and test on all three systems, every push and PR
 .github/workflows/release.yml   build, package, test and publish on a version tag
-installer/windows/quire.iss     Inno Setup script
+installer/windows/leaf.iss     Inno Setup script
 installer/linux/nfpm.yaml       .deb and .rpm definition
-assets/linux/quire.desktop      Linux launcher entry, with MimeType=application/pdf
+assets/linux/leaf.desktop      Linux launcher entry, with MimeType=application/pdf
 assets/brand/logo.svg           source of every icon
 assets/brand/logo-small.svg     simplified mark for 16–32 px
 assets/brand/icon-512.png       the icon as a PNG, for the Linux packages
 build.rs                        renders the SVGs into icon-512.png and a multi-size .ico
 scripts/install.ps1             Windows one-line install, update and uninstall
 scripts/install.sh              Linux and macOS one-line install, update and uninstall
-scripts/macos-bundle.sh         builds Quire.app from a binary and a PDFium folder
+scripts/macos-bundle.sh         builds Leaf.app from a binary and a PDFium folder
 .gitattributes                  binary files, and LF for shell and YAML
 patches/                        local fixes for broken dependencies (xattr)
 BUILDING.md                     building from source, step by step, per system
@@ -109,8 +109,8 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
 
 **Windows** (`windows-latest`)
 - `cargo build --release --locked`, then downloads PDFium.
-- Portable zip of `quire.exe`, `pdfium.dll` and `PDFium-LICENSE`.
-- Downloads a pinned Inno Setup and compiles `quire.iss` with the version, the
+- Portable zip of `leaf.exe`, `pdfium.dll` and `PDFium-LICENSE`.
+- Downloads a pinned Inno Setup and compiles `leaf.iss` with the version, the
   exe folder and the `.ico` that `build.rs` made.
 - Installs with `scripts/install.ps1 -Installer <file>`, checks the exe,
   `pdfium.dll`, the Start menu shortcut, the Open with registry entries and
@@ -130,7 +130,7 @@ distributions)
 **macOS** (`macos-latest`)
 - Builds for `aarch64-apple-darwin` and `x86_64-apple-darwin` and joins them
   with `lipo`; downloads the universal PDFium.
-- `scripts/macos-bundle.sh` makes `Quire.app` (Info.plist with PDF as a
+- `scripts/macos-bundle.sh` makes `Leaf.app` (Info.plist with PDF as a
   document type, `.icns` from the 512 px icon, `libpdfium.dylib` in
   `Contents/Frameworks`, ad-hoc `codesign`), then `hdiutil` makes the `.dmg`
   with an Applications link.
@@ -143,38 +143,38 @@ distributions)
 
 ## Shipping PDFium
 
-- **One pinned build.** Quire is tested with `bblanchon/pdfium-binaries`
+- **One pinned build.** Leaf is tested with `bblanchon/pdfium-binaries`
   `chromium/8125`, set once as `PDFIUM_VERSION` at the top of `release.yml`
   and `ci.yml`. `pdfium-render`'s version targets that build: bump the two
   together, and the links in BUILDING.md with them. A much newer PDFium may
   not work.
 - **Beside the binary, with its license** (`PDFium-LICENSE`, BSD 3-Clause):
-  - Windows: `pdfium.dll` next to `quire.exe`, in the zip and the installer.
-  - Linux: `/usr/lib/quire/` in the packages (license in
-    `/usr/share/doc/quire/`), `~/.local/lib/quire/` from the install script.
+  - Windows: `pdfium.dll` next to `leaf.exe`, in the zip and the installer.
+  - Linux: `/usr/lib/leaf/` in the packages (license in
+    `/usr/share/doc/leaf/`), `~/.local/lib/leaf/` from the install script.
   - macOS: `Contents/Frameworks/` inside the `.app`.
 - **Found relative to the executable**, never the working folder (see
-  ARCHITECTURE.md): `QUIRE_PDFIUM_DIR`, the exe's folder and up to three
-  above, `../Frameworks` and `../Resources`, `../lib` and `../lib/quire`, the
+  ARCHITECTURE.md): `LEAF_PDFIUM_DIR`, the exe's folder and up to three
+  above, `../Frameworks` and `../Resources`, `../lib` and `../lib/leaf`, the
   current folder, then the system.
 - **Checked in CI**: every release job checks the installed library is
   there, Linux also with `ldd`. The CI workflow downloads the same build for
-  the tests and points `QUIRE_PDFIUM_DIR` at it.
+  the tests and points `LEAF_PDFIUM_DIR` at it.
 
 ## Installers
 
 **Windows (Inno Setup).**
 - Per-user by default (`PrivilegesRequired=lowest`) into
-  `%LOCALAPPDATA%\Programs\Quire`, with an all-users option in the dialog.
-- The `AppId` GUID in `quire.iss` **never changes**: Windows uses it to find
+  `%LOCALAPPDATA%\Programs\Leaf`, with an all-users option in the dialog.
+- The `AppId` GUID in `leaf.iss` **never changes**: Windows uses it to find
   the installed app and upgrade it in place.
-- Registers Quire under Open with and Default apps for PDFs, adds the
+- Registers Leaf under Open with and Default apps for PDFs, adds the
   install folder to the user's `PATH`, and an uninstall entry.
 - `CloseApplications=yes`, so an update can replace a running exe.
 
-**Linux (nfpm).** Installs to `/usr/bin`, `/usr/lib/quire`,
+**Linux (nfpm).** Installs to `/usr/bin`, `/usr/lib/leaf`,
 `/usr/share/applications` and `/usr/share/icons/hicolor` (SVG plus 512 px
-PNG). The `.desktop` file's `MimeType=` line puts Quire under Open With.
+PNG). The `.desktop` file's `MimeType=` line puts Leaf under Open With.
 GPUI's runtime libraries are declared under `depends`, separately for deb and
 rpm (the package names differ).
 
@@ -185,22 +185,22 @@ aren't quarantined.
 
 ## Install scripts
 
-Both are piped from the `main` branch, and running one again updates Quire:
+Both are piped from the `main` branch, and running one again updates Leaf:
 
 ```powershell
-irm https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.ps1 | iex
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.sh | sh
 ```
 
 - They download the fixed-name asset from `releases/latest/download/`.
 - Windows: run the setup silently for the current user. `-Uninstall` finds
   the uninstall entry by `AppId` and waits for it to finish.
-- Linux: binary to `~/.local/bin`, PDFium to `~/.local/lib/quire`,
+- Linux: binary to `~/.local/bin`, PDFium to `~/.local/lib/leaf`,
   `.desktop` and icon to `~/.local/share`.
-- macOS: `Quire.app` to `~/Applications`, registered with Launch Services,
+- macOS: `Leaf.app` to `~/Applications`, registered with Launch Services,
   and symlinked into `~/.local/bin`.
 - They accept `--archive FILE` / `-Installer FILE`, so CI can test the files
   it just built, and `--uninstall` / `-Uninstall`. They never use `sudo`.

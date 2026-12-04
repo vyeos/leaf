@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Quire
+Name=Leaf
 GenericName=PDF Reader
 Comment=A calm, fast PDF reader
-Exec=quire %f
-Icon=quire
+Exec=leaf %f
+Icon=leaf
 Terminal=false
 Categories=Office;Viewer;
 MimeType=application/pdf;
-StartupWMClass=quire
+StartupWMClass=leaf

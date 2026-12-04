@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
   <!-- Simplified mark for 16–32 px (favicons, taskbar, tray): one back sheet, one line and the caret. -->
-  <title id="title">Quire</title>
+  <title id="title">Leaf</title>
   <rect width="64" height="64" rx="14" fill="#282C33"/>
   <rect x="22" y="12" width="26" height="34" rx="2" fill="#5C6370"/>
   <path d="M18 18 H34 L42 26 V50 A2 2 0 0 1 40 52 H18 A2 2 0 0 1 16 50 V20 A2 2 0 0 1 18 18 Z" fill="#DCE0E5"/>

@@ -1,19 +1,19 @@
-<p align="center"><img src="assets/brand/logo.svg" width="96" alt="Quire logo"></p>
+<p align="center"><img src="assets/brand/logo.svg" width="96" alt="Leaf logo"></p>
 
-# Quire
+# Leaf
 
 A calm, fast PDF reader for the desktop, written in Rust with GPUI and PDFium.
 Runs on Windows, macOS and Linux.
 
 <p align="center">
-  <img src="docs/screenshots/reading.png" alt="Quire showing a booklet as a two-page spread, with page thumbnails in the sidebar and the current page outlined in amber" width="900">
+  <img src="docs/screenshots/reading.png" alt="Leaf showing a booklet as a two-page spread, with page thumbnails in the sidebar and the current page outlined in amber" width="900">
 </p>
 
 ## Features
 
 | Feature | Details |
 | --- | --- |
-| Open | Native file picker, drag and drop, `quire file.pdf`, recent files when nothing is open |
+| Open | Native file picker, drag and drop, `leaf file.pdf`, recent files when nothing is open |
 | Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
 | Zoom | Fit width, fit page, actual size, presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
@@ -28,53 +28,53 @@ is Cmd Up / Cmd Down, and Cmd Q quits.
 | --- | --- |
 | <img src="docs/screenshots/find-dark.png" alt="The find bar docked above dark pages, with matches highlighted and the document outline in the sidebar, the current section in amber" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: Open file and Shortcuts buttons with their keys, and recent files with their folders" width="440"> |
 
-Quire shares its look with its sibling apps,
-[Glint](https://github.com/vyeos/glint) (images) and
-[Ember](https://github.com/vyeos/ember) (video): its own title bar, charcoal
+Leaf shares its look with its sibling apps,
+[Still](https://github.com/vyeos/still) (images) and
+[Reel](https://github.com/vyeos/reel) (video): its own title bar, charcoal
 chrome in thin bars, bundled Barlow Semi Condensed and Azeret Mono, hairline
-icons drawn for the app, and Quire's amber as the one accent. The pages keep
+icons drawn for the app, and Leaf's amber as the one accent. The pages keep
 their reading tone. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Install
 
 Download the installer for your system from the
-[latest release](https://github.com/vyeos/quire/releases/latest):
+[latest release](https://github.com/vyeos/leaf/releases/latest):
 
 | System | Download | |
 | --- | --- | --- |
-| Windows (x64) | [quire-windows-x64-setup.exe](https://github.com/vyeos/quire/releases/latest/download/quire-windows-x64-setup.exe) | Run it. No admin rights needed. |
-| macOS (Apple Silicon and Intel) | [quire-macos.dmg](https://github.com/vyeos/quire/releases/latest/download/quire-macos.dmg) | Open it and drag Quire to Applications. |
-| Ubuntu, Debian, Mint, Pop!_OS | [quire-linux-x64.deb](https://github.com/vyeos/quire/releases/latest/download/quire-linux-x64.deb) | `sudo apt install ./quire-linux-x64.deb` |
-| Fedora, openSUSE | [quire-linux-x64.rpm](https://github.com/vyeos/quire/releases/latest/download/quire-linux-x64.rpm) | `sudo dnf install ./quire-linux-x64.rpm` |
+| Windows (x64) | [leaf-windows-x64-setup.exe](https://github.com/vyeos/leaf/releases/latest/download/leaf-windows-x64-setup.exe) | Run it. No admin rights needed. |
+| macOS (Apple Silicon and Intel) | [leaf-macos.dmg](https://github.com/vyeos/leaf/releases/latest/download/leaf-macos.dmg) | Open it and drag Leaf to Applications. |
+| Ubuntu, Debian, Mint, Pop!_OS | [leaf-linux-x64.deb](https://github.com/vyeos/leaf/releases/latest/download/leaf-linux-x64.deb) | `sudo apt install ./leaf-linux-x64.deb` |
+| Fedora, openSUSE | [leaf-linux-x64.rpm](https://github.com/vyeos/leaf/releases/latest/download/leaf-linux-x64.rpm) | `sudo dnf install ./leaf-linux-x64.rpm` |
 
-Quire then shows up in the Start menu, Launchpad or your app menu and in
-**Open with** for PDFs; on Windows and Linux, `quire file.pdf` also works in a
+Leaf then shows up in the Start menu, Launchpad or your app menu and in
+**Open with** for PDFs; on Windows and Linux, `leaf file.pdf` also works in a
 new terminal. Uninstall it like any other app (on Windows, Settings → Apps).
 
 The macOS app isn't notarized by Apple, so the first time, macOS refuses to
 open it: open **System Settings → Privacy & Security** and click **Open
-Anyway** next to Quire.
+Anyway** next to Leaf.
 
 **Or install from a terminal.** These download the latest release and install
-it for your user, and on macOS also skip the Gatekeeper prompt and put `quire`
+it for your user, and on macOS also skip the Gatekeeper prompt and put `leaf`
 on your PATH. Run the same command again to update.
 
 ```powershell
-irm https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.ps1 | iex
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.sh | sh
 ```
 
 To uninstall from a terminal, add `-Uninstall` (Windows) or `--uninstall`:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.ps1))) -Uninstall
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vyeos/quire/main/scripts/install.sh | sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.sh | sh -s -- --uninstall
 ```
 
 On ARM Windows or Linux, or any other distribution, there's also a portable
@@ -88,9 +88,9 @@ preferences (page layout and tone) are kept in a small text file,
 
 | System | Folder |
 | --- | --- |
-| Windows | `%APPDATA%\Quire` |
-| macOS | `~/Library/Application Support/Quire` |
-| Linux | `$XDG_CONFIG_HOME/quire`, usually `~/.config/quire` |
+| Windows | `%APPDATA%\Leaf` |
+| macOS | `~/Library/Application Support/Leaf` |
+| Linux | `$XDG_CONFIG_HOME/leaf`, usually `~/.config/leaf` |
 
 ## Code layout
 
@@ -106,31 +106,31 @@ src/
   theme.rs      colors, fonts and sizes
   settings.rs   state remembered between runs
   assets.rs     icons and fonts compiled into the binary
-assets/icons/   the interface icons, drawn for Quire
+assets/icons/   the interface icons, drawn for Leaf
 assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
                 used on macOS). icon-512.png is the same icon as a PNG, for
                 the Linux packages and the macOS app bundle
-assets/linux/   quire.desktop launcher entry
+assets/linux/   leaf.desktop launcher entry
 docs/           DESIGN.md, ARCHITECTURE.md, RELEASE.md, and the screenshots
 scripts/        install.ps1 and install.sh, the terminal installers;
-                macos-bundle.sh, which builds Quire.app
+                macos-bundle.sh, which builds Leaf.app
 installer/      the Windows installer (Inno Setup) and Linux packages (nfpm)
 patches/        a patched copy of xattr (see patches/README.md)
 .github/        ci.yml, which builds and tests every push on all three systems;
                 release.yml, which builds, tests and publishes the installers
 ```
 
-How Quire looks is in [docs/DESIGN.md](docs/DESIGN.md), how it's built in
+How Leaf looks is in [docs/DESIGN.md](docs/DESIGN.md), how it's built in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and how releases are made in
-[docs/RELEASE.md](docs/RELEASE.md). To build Quire yourself, see
+[docs/RELEASE.md](docs/RELEASE.md). To build Leaf yourself, see
 [BUILDING.md](BUILDING.md).
 
 ## Licenses
 
-Quire uses [PDFium](https://pdfium.googlesource.com/pdfium/), which is
+Leaf uses [PDFium](https://pdfium.googlesource.com/pdfium/), which is
 licensed under the BSD 3-Clause license, with some bundled third-party code
-under their own permissive licenses. The full text ships with Quire as
-`PDFium-LICENSE`, next to the PDFium library. If you share a copy of Quire
+under their own permissive licenses. The full text ships with Leaf as
+`PDFium-LICENSE`, next to the PDFium library. If you share a copy of Leaf
 with PDFium alongside it, include that file.

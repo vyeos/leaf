@@ -1,8 +1,8 @@
 [package]
-name = "quire"
-version = "0.1.1"
+name = "leaf"
+version = "0.2.0"
 edition = "2024"
-description = "Quire: a calm, fast PDF reader"
+description = "Leaf: a calm, fast PDF reader"
 
 [dependencies]
 anyhow = "1"
@@ -19,7 +19,7 @@ resvg = "0.49"
 ico = "0.6"
 embed-resource = "3"
 
-# Sets the Dock icon when Quire runs as a plain binary (see src/platform.rs).
+# Sets the Dock icon when Leaf runs as a plain binary (see src/platform.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }

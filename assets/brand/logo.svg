@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">Quire</title>
+  <title id="title">Leaf</title>
 
   <!-- App tile: One Dark editor background, with a faint rim so it holds on dark backgrounds -->
   <rect width="512" height="512" rx="112" fill="#282C33"/>
   <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="8"/>
 
-  <!-- The quire: gathered sheets, stepped back on a 28px grid -->
+  <!-- The leaves: gathered sheets, stepped back on a 28px grid -->
   <rect x="184" y="88" width="200" height="280" rx="10" fill="#3B414D"/>
   <rect x="156" y="116" width="200" height="280" rx="10" fill="#5C6370"/>
 
   <!-- Front sheet with a folded corner -->
   <path d="M138 144 H264 L328 208 V414 A10 10 0 0 1 318 424 H138 A10 10 0 0 1 128 414 V154 A10 10 0 0 1 138 144 Z" fill="#DCE0E5"/>
-  <!-- The fold, in Quire orange -->
+  <!-- The fold, in Leaf orange -->
   <path d="M264 144 V198 A10 10 0 0 0 274 208 H328 Z" fill="#E5A34B"/>
 
   <!-- Lines of text, with an editor caret where you are -->
