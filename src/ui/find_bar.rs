@@ -15,7 +15,7 @@ pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoEleme
     div()
         .id("find-bar")
         .flex_none()
-        .h(px(size::FIND_BAR_H))
+        .h(px(size::HEADER_H))
         .w_full()
         .flex()
         .items_center()
@@ -48,7 +48,7 @@ pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoEleme
                 .pl(px(4.))
                 .font_family(MONO_FONT)
                 .text_size(px(12.))
-                .text_color(if no_results { theme::error() } else { theme::text_muted() })
+                .text_color(if no_results { theme::accent() } else { theme::text_muted() })
                 .child(status.unwrap_or_default()),
         )
         .child(div().flex_1())

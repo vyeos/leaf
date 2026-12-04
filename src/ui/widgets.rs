@@ -171,6 +171,17 @@ pub fn osd(text: SharedString, generation: usize) -> impl IntoElement {
         )
 }
 
+/// One indeterminate loading line along the top edge of the content.
+pub fn loading_line() -> impl IntoElement {
+    div().absolute().top_0().left_0().right_0().h(px(2.)).overflow_hidden().child(
+        div().absolute().top_0().h_full().w(relative(0.28)).bg(theme::accent()).with_animation(
+            "loading-bar",
+            Animation::new(Duration::from_millis(1100)).repeat().with_easing(ease_in_out),
+            |el, t| el.left(relative(-0.28 + 1.28 * t)),
+        ),
+    )
+}
+
 struct Tip {
     label: SharedString,
     key: Option<SharedString>,

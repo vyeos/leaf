@@ -5,7 +5,7 @@
 //! - [`ui`]: drawing the window, plus the shared widgets
 //! - [`theme`]: colors, fonts and sizes
 //! - [`settings`]: state remembered between runs
-//! - [`assets`]: embedded icons
+//! - [`assets`]: embedded icons and fonts
 //! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
 
 // Release builds on Windows are GUI apps, so opening Quire (or a PDF with it)
@@ -20,7 +20,10 @@ mod theme;
 mod ui;
 mod viewer;
 
-use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, point, px,
+    size,
+};
 
 use crate::assets::Assets;
 use crate::viewer::PdfViewer;
@@ -37,6 +40,11 @@ fn main() {
     });
 
     app.run(move |cx: &mut App| {
+        if let Err(err) =
+            cx.text_system().add_fonts(assets::FONTS.iter().map(|bytes| std::borrow::Cow::Borrowed(*bytes)).collect())
+        {
+            eprintln!("quire: could not load the bundled fonts: {err}");
+        }
         ui::input::bind_input_keys(cx);
         platform::init(cx);
         // Quire has one window, so closing it quits on macOS too.
@@ -50,9 +58,16 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1200.), px(720.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions { title: Some("Quire".into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Quire".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(13.), px(13.))),
+            }),
             window_min_size: Some(size(px(640.), px(420.))),
             app_id: Some(platform::APP_ID.into()),
+            // Linux: let the window manager draw the frame where it can; the
+            // title bar falls back to its own buttons where it can't.
+            window_decorations: Some(WindowDecorations::Server),
             ..Default::default()
         };
 

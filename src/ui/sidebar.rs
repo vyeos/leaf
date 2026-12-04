@@ -4,6 +4,7 @@
 use gpui::{prelude::*, *};
 
 use super::scrollbar::{ScrollTarget, scrollbar};
+use super::widgets::label;
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
@@ -19,7 +20,7 @@ impl PdfViewer {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(theme::panel())
+            .bg(theme::chrome())
             .border_r_1()
             .border_color(theme::border())
             .child(self.render_sidebar_tabs(cx))
@@ -30,10 +31,11 @@ impl PdfViewer {
             .child(self.render_resize_handle(cx))
     }
 
-    /// Pages / Outline: the current tab is marked by an accent rule under it.
+    /// Pages / Outline as small tracked labels; the current tab is marked by an
+    /// accent rule under it.
     fn render_sidebar_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.sidebar_tab;
-        let tab = |id: &'static str, label: &'static str, which: SidebarTab| {
+        let tab = |id: &'static str, name: &'static str, which: SidebarTab| {
             let active = which == current;
             div()
                 .id(id)
@@ -48,11 +50,11 @@ impl PdfViewer {
                     el.cursor_pointer().hover(|s| s.text_color(theme::text())).active(|s| s.bg(theme::active()))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_tab(which, cx)))
-                .child(label)
+                .child(label(name))
         };
         div()
             .flex_none()
-            .h(px(size::TAB_BAR_H))
+            .h(px(size::HEADER_H))
             .flex()
             .border_b_1()
             .border_color(theme::border())
@@ -121,21 +123,25 @@ impl PdfViewer {
                                 .when(!is_current, |el| el.bg(theme::scrim()).text_color(theme::text()))
                                 .child((i + 1).to_string()),
                         )
-                        // Search hits on this page, top-right.
+                        // Search hits on this page, top-right: a magnifier and the
+                        // count, so it can't be read as a second page number.
                         .when(matches > 0, |el| {
                             el.child(
                                 div()
                                     .absolute()
                                     .top(px(4.))
                                     .right(px(4.))
-                                    .px(px(5.))
+                                    .pl(px(3.))
+                                    .pr(px(5.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(3.))
                                     .rounded(px(2.))
                                     .bg(theme::scrim())
-                                    .border_1()
-                                    .border_color(theme::accent())
                                     .font_family(MONO_FONT)
                                     .text_size(px(11.))
                                     .text_color(theme::accent())
+                                    .child(svg().path("icons/search.svg").size(px(11.)).text_color(theme::accent()))
                                     .child(matches.to_string()),
                             )
                         }),

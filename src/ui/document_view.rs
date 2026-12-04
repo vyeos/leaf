@@ -2,6 +2,7 @@
 //! placed absolutely from the precomputed [`Layout`].
 
 use super::scrollbar::{ScrollTarget, scrollbar};
+use super::widgets;
 use crate::{
     pdf::{NormRect, PageTone},
     theme,
@@ -42,8 +43,10 @@ impl PdfViewer {
             )
             .children(pages);
 
-        // Like Zed's editor pane: the find bar docks as a toolbar row on top,
-        // the scrollable pages fill the rest.
+        // The find bar docks as a row on top; the scrollable pages fill the rest.
+        // While pages are still rendering or a search runs, the loading line
+        // shows along the top; whatever is ready stays visible underneath.
+        let working = self.search_pending || visible.iter().any(|&i| !self.has_sharp_page(i));
         let max = self.scroll_handle.max_offset();
         let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
         let dragging = |axis| self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Pages && d.axis == axis);
@@ -99,7 +102,7 @@ impl PdfViewer {
             .flex_col()
             .bg(theme::stage())
             .when(self.search_open, |el| el.child(self.render_find_bar(cx)))
-            .child(pages_area)
+            .child(pages_area.when(working, |d| d.child(widgets::loading_line())))
     }
 
     fn render_page(

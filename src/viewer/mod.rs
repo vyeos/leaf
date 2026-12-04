@@ -12,7 +12,7 @@
 //! - [`keyboard`]: shortcuts and the page-number box
 //! - [`persistence`]: saving state between runs
 
-mod document;
+pub mod document;
 pub mod keyboard;
 pub mod layout;
 mod navigation;
@@ -104,6 +104,8 @@ pub enum Overlay {
 /// The document currently open, plus everything derived from it.
 pub struct OpenDocument {
     pub path: PathBuf,
+    /// File size in bytes, as of opening.
+    pub bytes: u64,
     pub password: Option<String>,
     pub handle: PdfDocument<'static>,
     pub page_sizes: Vec<PageSize>,
@@ -180,6 +182,10 @@ pub struct PdfViewer {
     // Text selection
     pub(crate) selection: Option<TextSelection>,
     pub(crate) is_selecting: bool,
+
+    /// Why the last file failed to open, shown in place of the welcome page
+    /// while nothing else is open: (file name, message).
+    pub(crate) open_error: Option<(String, String)>,
 
     // Modal layers
     pub(crate) overlay: Option<Overlay>,
@@ -266,6 +272,7 @@ impl PdfViewer {
             _search_task: None,
             selection: None,
             is_selecting: false,
+            open_error: None,
             overlay: None,
             password_input,
             open_menu: None,
@@ -323,6 +330,15 @@ impl PdfViewer {
                 }
             });
         }));
+        cx.notify();
+    }
+
+    pub(crate) fn shortcuts_open(&self) -> bool {
+        self.overlay == Some(Overlay::Shortcuts)
+    }
+
+    pub(crate) fn toggle_shortcuts(&mut self, cx: &mut Context<Self>) {
+        self.overlay = if self.shortcuts_open() { None } else { Some(Overlay::Shortcuts) };
         cx.notify();
     }
 

@@ -122,8 +122,10 @@ impl PdfViewer {
         let win = window.viewport_size();
         let sidebar = if self.sidebar_open { self.sidebar_width } else { 0.0 };
         let w = f32::from(win.width) - sidebar;
-        let find_bar = if self.search_open { size::FIND_BAR_H } else { 0.0 };
-        let h = f32::from(win.height) - size::TOOLBAR_H - size::STATUS_H - find_bar;
+        let find_bar = if self.search_open { size::HEADER_H } else { 0.0 };
+        // The title bar is hidden in full screen.
+        let title_bar = if window.is_fullscreen() { 0.0 } else { size::TITLEBAR_H };
+        let h = f32::from(win.height) - title_bar - size::CONTROL_BAR_H - find_bar;
         self.viewport = (w.max(100.0), h.max(100.0));
     }
 

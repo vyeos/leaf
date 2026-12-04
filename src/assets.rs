@@ -20,6 +20,15 @@ icons!(
     "win-close", "win-max", "win-min", "win-restore", "zoom-in", "zoom-out",
 );
 
+/// Fonts compiled into the binary (SIL Open Font License, see assets/fonts).
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/BarlowSemiCondensed-Regular.ttf"),
+    include_bytes!("../assets/fonts/BarlowSemiCondensed-Medium.ttf"),
+    include_bytes!("../assets/fonts/BarlowSemiCondensed-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/AzeretMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/AzeretMono-Medium.ttf"),
+];
+
 pub struct Assets;
 
 impl AssetSource for Assets {

@@ -150,6 +150,11 @@ impl PdfViewer {
             .update_requests(self.render_generation, bucket, pages, thumbs);
     }
 
+    /// The page has an image at the current zoom (not a scaled stand-in).
+    pub(crate) fn has_sharp_page(&self, page_index: usize) -> bool {
+        self.page_cache.contains_key(&(page_index, self.zoom_bucket()))
+    }
+
     /// The sharpest image we have for a page right now.
     pub(crate) fn best_page_image(&self, page_index: usize) -> Option<Arc<RenderImage>> {
         let bucket = self.zoom_bucket();

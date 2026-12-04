@@ -1,17 +1,20 @@
 //! Everything that draws. Each file renders one region of the window:
 //!
 //! ```text
-//! ┌──────────────────────── toolbar ─────────────────────────┐
-//! │ sidebar │ document_view (+ find_bar docked on top)       │
-//! ├──────────────────────── status_bar ──────────────────────┤
-//! overlays: welcome screen, dialogs, drop target
+//! ┌──────────────────────── titlebar ────────────────────────┐
+//! │ sidebar │ document_view (find_bar docked on top)          │
+//! │         │   or stage: nothing open / can't open           │
+//! ├──────────────────────── bars: control bar ───────────────┤
+//! overlays: dialogs (shortcuts, properties, password)
+//! full screen: the title bar hides
 //! ```
 //!
 //! [`widgets`] holds the small shared pieces (buttons, labels, keys,
 //! tooltips, the on-screen message), [`menu`] the drop-down menus,
 //! [`scrollbar`] the scroll bars and [`input`] the text box. Colors and fonts
-//! are in [`crate::theme`].
+//! are in [`crate::theme`]; the rules behind them in docs/DESIGN.md.
 
+mod bars;
 mod document_view;
 mod find_bar;
 pub mod input;
@@ -19,11 +22,11 @@ mod menu;
 mod overlays;
 pub mod scrollbar;
 mod sidebar;
-mod status_bar;
-mod toolbar;
+mod stage;
+mod titlebar;
 pub mod widgets;
 
-use crate::theme::{self, UI_FONT};
+use crate::theme::{self, UI_FONT, size};
 use crate::viewer::{PdfViewer, SidebarTab, ViewMode};
 use gpui::{prelude::*, *};
 
@@ -40,7 +43,12 @@ impl Render for PdfViewer {
             .then(|| self.visible_thumb_range());
         self.request_renders(&visible, thumbs);
 
+        // The content: sidebar and pages. Focus lives here, not on the window root:
+        // GPUI marks mouse-downs inside a focusable element as handled, which on
+        // Windows would swallow the title bar's press and stop the OS dragging the window.
         let main = div()
+            .id("content")
+            .track_focus(&self.focus_handle)
             .relative()
             .flex()
             .flex_1()
@@ -49,14 +57,24 @@ impl Render for PdfViewer {
             .child(if self.has_document() {
                 self.render_document_view(&layout, &visible, cx).into_any_element()
             } else {
-                self.render_welcome(cx).into_any_element()
+                self.render_stage_state(cx).into_any_element()
             })
-            .when_some(self.osd.clone(), |d, text| d.child(widgets::osd(text, self.osd_gen)));
+            .when_some(self.osd.clone(), |d, text| d.child(widgets::osd(text, self.osd_gen)))
+            // Drop a PDF anywhere to open it. The ring is drawn over the content
+            // rather than as its border, so it takes no room when nothing is dragged.
+            .child(
+                div()
+                    .id("drop-ring")
+                    .absolute()
+                    .inset_0()
+                    .border(px(size::DROP_EDGE))
+                    .border_color(gpui::transparent_black())
+                    .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(theme::accent()).bg(theme::accent_subtle())),
+            );
 
         div()
             .id("root")
             .relative()
-            .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .flex()
@@ -70,7 +88,7 @@ impl Render for PdfViewer {
             // keep working when the pointer leaves them.
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if this.resizing_sidebar {
-                    this.resize_sidebar(event.position.x.into(), cx);
+                    this.resize_sidebar(f32::from(event.position.x), cx);
                 } else if let Some(drag) = this.scroll_drag {
                     let pointer = if drag.axis == Axis::Vertical { event.position.y } else { event.position.x };
                     this.drag_scrollbar(pointer.into(), cx);
@@ -88,8 +106,6 @@ impl Render for PdfViewer {
                     }
                 }),
             )
-            // Drop a PDF anywhere to open it.
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent_subtle()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 let pdf = paths
                     .paths()
@@ -101,9 +117,9 @@ impl Render for PdfViewer {
                     this.open_path(path, None, window, cx);
                 }
             }))
-            .child(self.render_toolbar(window, cx))
+            .when(!window.is_fullscreen(), |d| d.child(self.render_titlebar(window, cx)))
             .child(main)
-            .child(self.render_status_bar(cx))
+            .child(self.render_control_bar(window, cx))
             .children(self.render_overlay(cx))
             // An open menu closes on a press anywhere else; this layer sits under
             // the menu (which is deferred) and over everything else.

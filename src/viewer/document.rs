@@ -46,7 +46,7 @@ impl PdfViewer {
                     self.settings.recent.retain(|p| p != &path);
                     self.save_soon(cx);
                 }
-                self.show_error(err.message(), cx);
+                self.report_open_error(&path, err.message(), cx);
                 cx.notify();
                 return;
             }
@@ -54,7 +54,7 @@ impl PdfViewer {
 
         let page_sizes = collect_page_sizes(&handle);
         if page_sizes.is_empty() {
-            self.show_error("This PDF has no pages.", cx);
+            self.report_open_error(&path, "This PDF has no pages.".into(), cx);
             return;
         }
         let outline = load_outline(&handle);
@@ -65,8 +65,10 @@ impl PdfViewer {
         // Save where we were in the previous document before switching.
         self.remember_doc_state();
 
+        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         self.doc = Some(OpenDocument {
             path: path.clone(),
+            bytes,
             password: password.clone(),
             handle,
             page_sizes,
@@ -75,6 +77,7 @@ impl PdfViewer {
             outline,
         });
         self.overlay = None;
+        self.open_error = None;
         self.render_generation += 1;
         self.worker
             .set_document(self.render_generation, path.clone(), password, self.tone);
@@ -115,6 +118,18 @@ impl PdfViewer {
         self.save_soon(cx);
         self.focus_handle.focus(window);
         cx.notify();
+    }
+
+    /// A file that wouldn't open: over an open document, an on-screen message;
+    /// with nothing open, the error state in place of the welcome page.
+    fn report_open_error(&mut self, path: &std::path::Path, message: String, cx: &mut Context<Self>) {
+        if self.has_document() {
+            self.show_error(message, cx);
+        } else {
+            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            self.open_error = Some((name, message));
+            cx.notify();
+        }
     }
 
     pub(crate) fn submit_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -210,9 +225,7 @@ impl PdfViewer {
         let mut rows: Vec<(&'static str, String)> = Vec::new();
         rows.push(("File", doc.file_name()));
         rows.push(("Location", doc.path.parent().map(|p| p.display().to_string()).unwrap_or_default()));
-        if let Ok(meta) = std::fs::metadata(&doc.path) {
-            rows.push(("File size", format_bytes(meta.len())));
-        }
+        rows.push(("File size", format_bytes(doc.bytes)));
         rows.push(("Pages", doc.page_count().to_string()));
         let first = doc.page_sizes[0];
         rows.push((
@@ -232,7 +245,7 @@ impl PdfViewer {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     let b = bytes as f64;
     if b >= KB * KB {
