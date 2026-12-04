@@ -12,7 +12,7 @@ impl PdfViewer {
         let overlay = self.overlay.clone()?;
         let (title, body): (&str, AnyElement) = match &overlay {
             // Drawn as a side panel over the content instead; see `help`.
-            Overlay::Shortcuts => return None,
+            Overlay::Shortcuts | Overlay::Settings => return None,
             Overlay::Properties(rows) => ("Document properties", properties_body(rows).into_any_element()),
             Overlay::Password { error, .. } => ("Password required", self.password_body(error.clone(), cx).into_any_element()),
         };

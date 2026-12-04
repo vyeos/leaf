@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "leaf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -3025,6 +3025,7 @@ dependencies = [
  "pdfium-render",
  "resvg 0.49.0",
  "rfd",
+ "sha2 0.10.9",
  "unicode-segmentation",
 ]
 

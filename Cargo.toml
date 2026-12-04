@@ -1,6 +1,6 @@
 [package]
 name = "leaf"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Leaf: a calm, fast PDF reader"
 
@@ -11,6 +11,8 @@ gpui = "0.2.2"
 image = "0.25"
 pdfium-render = "0.9.6"
 rfd = "0.15"
+# Checks downloaded updates against the release's SHA256SUMS (src/family/update.rs).
+sha2 = "0.10"
 unicode-segmentation = "1"
 
 [build-dependencies]

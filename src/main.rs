@@ -3,8 +3,9 @@
 //! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
 //! - [`viewer`]: viewer state and behaviour
 //! - [`ui`]: drawing the window, plus the shared widgets
-//! - [`theme`]: colors, fonts and sizes
+//! - [`theme`]: colors (from the theme in use), fonts and sizes
 //! - [`settings`]: state remembered between runs
+//! - [`family`]: what Leaf shares with Still and Reel: themes, updates, the Settings panel
 //! - [`assets`]: embedded icons and fonts
 //! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
 
@@ -13,6 +14,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+mod family;
 mod pdf;
 mod platform;
 mod settings;
@@ -27,6 +29,10 @@ use gpui::{
 
 use crate::assets::Assets;
 use crate::viewer::PdfViewer;
+
+/// Leaf as the shared code ([`family`]) knows it.
+pub static APP: family::AppInfo =
+    family::AppInfo { name: "Leaf", slug: "leaf", repo: "vyeos/leaf", accent: theme::ACCENT };
 
 fn main() {
     let app = Application::new().with_assets(Assets);

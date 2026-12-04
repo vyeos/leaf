@@ -20,6 +20,8 @@ Runs on Windows, macOS and Linux.
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones |
 | Shortcuts | Press ? (or F1) in the app for the full list |
+| Themes | Charcoal, Midnight, Graphite or the light Paper, in any accent, for all three apps or just this one (`Ctrl ,`). A saved theme shows up in Still, Reel and Leaf; export it as a `.theme` file to share, or import one you're sent |
+| Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. Full screen is Ctrl Cmd F, first/last page
 is Cmd Up / Cmd Down, and Cmd Q quits.

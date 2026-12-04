@@ -73,7 +73,8 @@ impl Render for PdfViewer {
                     .border_color(gpui::transparent_black())
                     .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(theme::accent()).bg(theme::accent_subtle())),
             )
-            .when(self.shortcuts_open(), |d| d.child(self.render_help(cx)));
+            .when(self.shortcuts_open(), |d| d.child(self.render_help(cx)))
+            .when(self.settings_open(), |d| d.child(self.family.clone()));
 
         let root = div().id("root").key_context(self.root_key_context());
         self.on_actions(root, cx)

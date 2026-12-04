@@ -46,7 +46,7 @@ impl PdfViewer {
                         .path(format!("icons/{icon}.svg"))
                         .size(px(16.))
                         .text_color(theme::text_muted())
-                        .group_hover(id, |s| s.text_color(gpui::white())),
+                        .group_hover(id, move |s| s.text_color(if close { gpui::white() } else { theme::text() })),
                 )
         };
 
@@ -89,6 +89,9 @@ impl PdfViewer {
                     .items_center()
                     .gap(px(2.))
                     .pr(px(8.))
+                    .when_some(crate::family::panel::update_button(&self.family, cx), |d, button| {
+                        d.child(div().mr(px(6.)).child(button))
+                    })
                     .child(
                         icon_button("tb-open", "folder", false, true)
                             .occlude()
@@ -100,6 +103,12 @@ impl PdfViewer {
                             .occlude()
                             .tooltip(tip("Keyboard shortcuts", Some("?")))
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_shortcuts(cx))),
+                    )
+                    .child(
+                        icon_button("tb-settings", "settings", self.settings_open(), true)
+                            .occlude()
+                            .tooltip(tip("Theme and updates", Some(&keys("Ctrl ,"))))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
                     ),
             )
             .when(own_buttons, |d| {

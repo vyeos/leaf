@@ -23,6 +23,7 @@ mod selection;
 pub mod zoom;
 
 use crate::{
+    family::panel::{Closed, Settings as FamilySettings},
     pdf::{OutlineItem, PageChar, PageSize, PageTone, RenderWorker, SearchMatch},
     settings::Settings,
     theme::size,
@@ -94,6 +95,8 @@ pub enum MenuKind {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Overlay {
     Shortcuts,
+    /// Theme and updates: the panel shared with Still and Reel ([`crate::family`]).
+    Settings,
     Properties(Vec<(&'static str, String)>),
     Password {
         path: PathBuf,
@@ -190,6 +193,9 @@ pub struct PdfViewer {
     // Modal layers
     pub(crate) overlay: Option<Overlay>,
     pub(crate) password_input: Entity<TextInput>,
+    /// The theme and update state behind [`Overlay::Settings`].
+    pub(crate) family: Entity<FamilySettings>,
+    _family_events: [Subscription; 2],
 
     // Menus, scrollbars, the on-screen message
     pub(crate) open_menu: Option<MenuKind>,
@@ -214,6 +220,16 @@ impl PdfViewer {
         let page_input = cx.new(|cx| TextInput::new("", window, cx));
         let search_input = cx.new(|cx| TextInput::new("Find in document", window, cx));
         let password_input = cx.new(|cx| TextInput::new("Password", window, cx).masked());
+        let family = cx.new(|cx| FamilySettings::new(&crate::APP, cx));
+        let family_events = [
+            cx.subscribe_in(&family, window, |this, _, _: &Closed, window, cx| {
+                if this.settings_open() {
+                    this.close_overlay(window, cx);
+                }
+            }),
+            // The title bar shows the update button.
+            cx.observe(&family, |_, _, cx| cx.notify()),
+        ];
 
         let subscriptions = vec![
             cx.subscribe_in(&page_input, window, Self::on_page_input_event),
@@ -275,6 +291,8 @@ impl PdfViewer {
             open_error: None,
             overlay: None,
             password_input,
+            family,
+            _family_events: family_events,
             open_menu: None,
             scroll_drag: None,
             osd: None,
@@ -339,6 +357,19 @@ impl PdfViewer {
 
     pub(crate) fn toggle_shortcuts(&mut self, cx: &mut Context<Self>) {
         self.overlay = if self.shortcuts_open() { None } else { Some(Overlay::Shortcuts) };
+        cx.notify();
+    }
+
+    pub(crate) fn settings_open(&self) -> bool {
+        self.overlay == Some(Overlay::Settings)
+    }
+
+    /// Doesn't replace a dialog (a password prompt stays until answered).
+    pub(crate) fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        if self.dialog_open() {
+            return;
+        }
+        self.overlay = if self.settings_open() { None } else { Some(Overlay::Settings) };
         cx.notify();
     }
 

@@ -1,8 +1,11 @@
-//! Colors, fonts and sizes. The house's cool charcoal neutrals with Leaf's
-//! amber accent (see docs/DESIGN.md). Only the chrome uses these: the pages
-//! keep their own reading tones (`pdf::PageTone`).
+//! Colors, fonts and sizes. The chrome's colors come from the theme in use
+//! (see [`crate::family::palette`]): by default the house's cool charcoal
+//! with Leaf's amber (docs/DESIGN.md). The pages keep their own reading
+//! tones (`pdf::PageTone`), whatever the theme.
 
 use gpui::{BoxShadow, Hsla, Rgba, hsla as hsla_f, point, px, rgb, rgba};
+
+use crate::family::palette::look;
 
 // Bundled faces (see assets::FONTS): a semi-condensed grotesk for words, a mono for numbers.
 // DirectWrite files the semi-condensed cut under the family "Barlow" with a narrower
@@ -16,63 +19,65 @@ pub const MONO_FONT: &str = "Azeret Mono";
 /// Base text size. Barlow is narrow, so it runs a size up from a typical UI face.
 pub const UI_SIZE: f32 = 14.;
 
+/// Leaf's own accent, its hover step and the text on it: amber.
+pub const ACCENT: [u32; 3] = [0xe5a34b, 0xedb365, 0x1a1409];
+
 pub fn hsla(c: Rgba) -> Hsla {
     c.into()
 }
 
 /// Off-black stage behind the pages.
 pub fn stage() -> Hsla {
-    hsla(rgb(0x111317))
+    look().stage
 }
 /// Title bar, control bar, sidebar and find bar.
 pub fn chrome() -> Hsla {
-    hsla(rgb(0x1d2026))
+    look().chrome
 }
 /// Menus, dialogs, tooltips.
 pub fn elevated() -> Hsla {
-    hsla(rgb(0x262a32))
+    look().elevated
 }
 pub fn border() -> Hsla {
-    hsla(rgb(0x30353e))
+    look().border
 }
 pub fn border_strong() -> Hsla {
-    hsla(rgb(0x3d434e))
+    look().border_strong
 }
 pub fn hover() -> Hsla {
-    hsla(rgb(0x2a2e36))
+    look().hover
 }
 pub fn active() -> Hsla {
-    hsla(rgb(0x343a44))
+    look().active
 }
 pub fn text() -> Hsla {
-    hsla(rgb(0xdce0e5))
+    look().text
 }
 pub fn text_muted() -> Hsla {
-    hsla(rgb(0xa2a8b5))
+    look().text_muted
 }
 pub fn text_faint() -> Hsla {
-    hsla(rgb(0x6b7280))
+    look().text_faint
 }
-/// The accent: Leaf's amber.
 pub fn accent() -> Hsla {
-    hsla(rgb(0xe5a34b))
+    look().accent
 }
 pub fn accent_hover() -> Hsla {
-    hsla(rgb(0xedb365))
+    look().accent_hover
 }
 pub fn accent_subtle() -> Hsla {
-    hsla(rgba(0xe5a34b24))
+    look().accent_subtle
 }
 /// Text on top of the accent: a near-black tinted toward it.
 pub fn on_accent() -> Hsla {
-    hsla(rgb(0x1a1409))
+    look().on_accent
 }
 /// Close button hover only.
 pub fn danger() -> Hsla {
-    hsla(rgb(0xc42b1c))
+    look().danger
 }
 pub fn scrim() -> Hsla {
-    hsla(rgba(0x111317e6))
+    look().scrim
 }
 
 // On the page: these sit over the paper, whatever its tone.

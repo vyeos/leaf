@@ -43,6 +43,7 @@ actions!(
         ToggleSidebar,
         ToggleFullscreen,
         ToggleHelp,
+        ToggleSettings,
         Escape,
     ]
 );
@@ -68,6 +69,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-b", ToggleSidebar, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
         KeyBinding::new("f1", ToggleHelp, viewer),
+        KeyBinding::new("secondary-,", ToggleSettings, viewer),
         KeyBinding::new("escape", Escape, viewer),
         KeyBinding::new("escape", Escape, Some("Dialog")),
         KeyBinding::new("left", PrevPage, reader),
@@ -127,6 +129,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl B", "Show or hide the sidebar"),
             ("F11", "Full screen"),
             ("? / F1", "This panel"),
+            ("Ctrl ,", "Theme and updates"),
         ],
     ),
 ];
@@ -149,10 +152,10 @@ pub fn keys(label: &str) -> String {
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
-    /// True while a dialog (not the shortcuts panel) is open: keys other
-    /// than Esc are not for the viewer then.
+    /// True while a dialog (not the shortcuts or settings panel) is open:
+    /// keys other than Esc are not for the viewer then.
     pub(crate) fn dialog_open(&self) -> bool {
-        self.overlay.as_ref().is_some_and(|o| *o != Overlay::Shortcuts)
+        self.overlay.as_ref().is_some_and(|o| !matches!(o, Overlay::Shortcuts | Overlay::Settings))
     }
 
     /// The root's key context: `Viewer`, or `Dialog` while a dialog is open.
@@ -204,6 +207,7 @@ impl PdfViewer {
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|this, _: &ToggleHelp, _, cx| this.toggle_shortcuts(cx)))
+            .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
     }
 
