@@ -6,7 +6,7 @@ A calm, fast PDF reader for the desktop, written in Rust with GPUI and PDFium.
 Runs on Windows, macOS and Linux.
 
 <p align="center">
-  <img src="docs/screenshots/reading.png" alt="Quire showing a document, with page thumbnails in the sidebar and the current page outlined in orange" width="900">
+  <img src="docs/screenshots/reading.png" alt="Quire showing a booklet as a two-page spread, with page thumbnails in the sidebar and the current page outlined in amber" width="900">
 </p>
 
 ## Features
@@ -26,9 +26,7 @@ is Cmd Up / Cmd Down, and Cmd Q quits.
 
 | Find, outline and dark pages | Welcome page |
 | --- | --- |
-| <img src="docs/screenshots/find-dark.png" alt="The find bar docked above a dark page, with matches highlighted and the document outline in the sidebar" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page with Get Started actions, their shortcuts, and recent files" width="440"> |
-
-> These screenshots show the earlier, Zed-styled interface and need retaking.
+| <img src="docs/screenshots/find-dark.png" alt="The find bar docked above dark pages, with matches highlighted and the document outline in the sidebar, the current section in amber" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: Open file and Shortcuts buttons with their keys, and recent files with their folders" width="440"> |
 
 Quire shares its look with its sibling apps,
 [Glint](https://github.com/vyeos/glint) (images) and
