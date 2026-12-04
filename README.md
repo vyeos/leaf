@@ -102,7 +102,7 @@ src/
   platform.rs   app id, macOS menu bar and Dock icon, Quit
   pdf/          PDFium: loading, opening, rendering, text, background render worker
   viewer/       viewer state and behaviour, one file per concern
-                (keyboard.rs: actions, key bindings, the shortcut list)
+                (keys.rs: actions, key bindings, the shortcut list)
   ui/           drawing, one file per window region, plus the house widgets,
                 text input, menus and scroll bars
   theme.rs      colors, fonts and sizes

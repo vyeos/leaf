@@ -6,7 +6,7 @@ use gpui::{prelude::*, *};
 use super::widgets::{icon_button, kbd, label, tip};
 use crate::theme;
 use crate::viewer::PdfViewer;
-use crate::viewer::keyboard::{SHORTCUTS, keys};
+use crate::viewer::keys::{SHORTCUTS, keys};
 
 impl PdfViewer {
     pub(crate) fn render_help(&self, cx: &mut Context<Self>) -> impl IntoElement {

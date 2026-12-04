@@ -46,7 +46,7 @@ fn main() {
             eprintln!("quire: could not load the bundled fonts: {err}");
         }
         ui::input::bind_input_keys(cx);
-        viewer::keyboard::bind_keys(cx);
+        viewer::keys::bind_keys(cx);
         platform::init(cx);
         // Quire has one window, so closing it quits on macOS too.
         cx.on_window_closed(|cx| {

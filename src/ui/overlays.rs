@@ -5,7 +5,7 @@ use gpui::{prelude::*, *};
 
 use super::widgets::{ghost_button, icon_button, primary_button, tip};
 use crate::theme;
-use crate::viewer::{Overlay, PdfViewer, keyboard::keys};
+use crate::viewer::{Overlay, PdfViewer, keys::keys};
 
 impl PdfViewer {
     pub(crate) fn render_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

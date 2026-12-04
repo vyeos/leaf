@@ -7,7 +7,7 @@ use super::widgets::{brand_mark, icon_button, tip};
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::document::format_bytes;
-use crate::viewer::keyboard::keys;
+use crate::viewer::keys::keys;
 
 impl PdfViewer {
     pub(crate) fn render_titlebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

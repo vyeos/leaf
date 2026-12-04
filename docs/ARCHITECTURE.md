@@ -42,7 +42,7 @@ src/
     worker.rs       the render thread, its request list and wake-up signal
   viewer/         state and behaviour, each file adding methods to the view
     mod.rs          the state struct and its types
-    keyboard.rs     actions, key bindings, the shortcut list for `?`, the page box
+    keys.rs         actions, key bindings, the shortcut list for `?`, the page box
     document.rs     opening, passwords, errors, save a copy, properties
     rendering.rs    zoom levels, the image caches, what to ask the worker for
     layout.rs       where every page and thumbnail sits; the viewport
@@ -83,7 +83,7 @@ Rules that keep it navigable:
 - **Split before a file passes about 600 lines.** `ui/input.rs` (700 lines)
   is the exception: it is GPUI's own example in one piece, kept close to the
   original so fixes upstream are easy to bring over.
-- **Key bindings use GPUI actions and key contexts** (`viewer/keyboard.rs`),
+- **Key bindings use GPUI actions and key contexts** (`viewer/keys.rs`),
   not raw key handlers. Three contexts:
   - `Viewer` on the window root: Ctrl / Cmd shortcuts and function keys.
   - `Reader` on the focused reading area (the pages, or the empty state):

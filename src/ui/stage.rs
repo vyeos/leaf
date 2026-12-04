@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 use super::widgets::{ghost_button, label, primary_button};
 use crate::theme::{self, MONO_FONT};
 use crate::viewer::PdfViewer;
-use crate::viewer::keyboard::keys;
+use crate::viewer::keys::keys;
 
 /// How many recent files the empty state lists.
 const RECENT_SHOWN: usize = 6;

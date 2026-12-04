@@ -11,7 +11,7 @@ use super::menu::{self, popover};
 use super::widgets::{divider, icon_button, tip};
 use crate::pdf::PageTone;
 use crate::theme::{self, MONO_FONT, size};
-use crate::viewer::keyboard::keys;
+use crate::viewer::keys::keys;
 use crate::viewer::zoom::ZOOM_PRESETS;
 use crate::viewer::{MenuKind, PdfViewer, ViewMode, ZoomMode};
 

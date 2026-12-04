@@ -9,11 +9,11 @@
 //! - [`rendering`]: image caches and requests to the render worker
 //! - [`search`]: the find bar
 //! - [`selection`]: text selection and copying
-//! - [`keyboard`]: shortcuts and the page-number box
+//! - [`keys`]: shortcuts and the page-number box
 //! - [`persistence`]: saving state between runs
 
 pub mod document;
-pub mod keyboard;
+pub mod keys;
 pub mod layout;
 mod navigation;
 mod persistence;

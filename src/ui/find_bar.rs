@@ -6,7 +6,7 @@ use gpui::{prelude::*, *};
 use super::widgets::{chip, icon_button, tip};
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::PdfViewer;
-use crate::viewer::keyboard::keys;
+use crate::viewer::keys::keys;
 
 pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoElement {
     let status = viewer.search_status();
