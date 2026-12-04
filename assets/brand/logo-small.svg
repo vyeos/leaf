@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
-  <!-- Simplified mark for 16–32 px (favicons, taskbar, tray): one back sheet, one line and the caret. -->
-  <title id="title">Leaf</title>
-  <rect width="64" height="64" rx="14" fill="#282C33"/>
-  <rect x="22" y="12" width="26" height="34" rx="2" fill="#5C6370"/>
-  <path d="M18 18 H34 L42 26 V50 A2 2 0 0 1 40 52 H18 A2 2 0 0 1 16 50 V20 A2 2 0 0 1 18 18 Z" fill="#DCE0E5"/>
-  <path d="M34 18 V24 A2 2 0 0 0 36 26 H42 Z" fill="#E5A34B"/>
-  <rect x="20" y="36" width="12" height="4" rx="1" fill="#5C6370"/>
-  <rect x="33" y="33" width="3" height="10" rx="1" fill="#E5A34B"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- The Leaf mark for 16-32 px: full-bleed tile, the leaf larger, a wider midrib. -->
+  <rect x="0" y="0" width="256" height="256" rx="60" fill="#1b1e24"/>
+  <g transform="translate(128 128) scale(1.18) translate(-122 -134)" fill="#e5a34b">
+    <path fill-rule="evenodd" d="M64 192C64 112 112 64 196 60C196 144 148 192 64 192Z M76.8 170L172 74.8L181.2 84L86 179.2Z"/>
+    <path d="M48 208L66 190" fill="none" stroke="#e5a34b" stroke-width="14" stroke-linecap="square"/>
+  </g>
 </svg>

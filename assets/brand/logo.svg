@@ -1,23 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">Leaf</title>
-
-  <!-- App tile: One Dark editor background, with a faint rim so it holds on dark backgrounds -->
-  <rect width="512" height="512" rx="112" fill="#282C33"/>
-  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="8"/>
-
-  <!-- The leaves: gathered sheets, stepped back on a 28px grid -->
-  <rect x="184" y="88" width="200" height="280" rx="10" fill="#3B414D"/>
-  <rect x="156" y="116" width="200" height="280" rx="10" fill="#5C6370"/>
-
-  <!-- Front sheet with a folded corner -->
-  <path d="M138 144 H264 L328 208 V414 A10 10 0 0 1 318 424 H138 A10 10 0 0 1 128 414 V154 A10 10 0 0 1 138 144 Z" fill="#DCE0E5"/>
-  <!-- The fold, in Leaf orange -->
-  <path d="M264 144 V198 A10 10 0 0 0 274 208 H328 Z" fill="#E5A34B"/>
-
-  <!-- Lines of text, with an editor caret where you are -->
-  <rect x="160" y="250" width="120" height="14" rx="3" fill="#5C6370"/>
-  <rect x="160" y="286" width="136" height="14" rx="3" fill="#5C6370"/>
-  <rect x="160" y="322" width="84" height="14" rx="3" fill="#5C6370"/>
-  <rect x="254" y="310" width="10" height="38" rx="2" fill="#E5A34B"/>
-  <rect x="160" y="358" width="112" height="14" rx="3" fill="#5C6370"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Leaf: a leaf split by its midrib. Flat shapes in the accent on the
+       shared charcoal tile, like Still and Reel. -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#1b1e24"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="55.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <g fill="#e5a34b" stroke="#e5a34b" stroke-width="0">
+  <path fill-rule="evenodd" d="M64 192C64 112 112 64 196 60C196 144 148 192 64 192Z M78.9 170L172 76.9L179.1 84L86 177.1Z"/>
+  <path d="M48 208L66 190" fill="none" stroke-width="12" stroke-linecap="square"/>
+  </g>
 </svg>

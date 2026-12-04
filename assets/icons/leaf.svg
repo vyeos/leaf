@@ -1,3 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-  <path d="M4 1.5H13.5V8.5H20V22.5H4ZM15 1.5 20 6.5V7H15Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="0">
+  <g transform="matrix(0.136364 0 0 0.136364 -5.1818 -6.2727)">
+  <path fill-rule="evenodd" d="M64 192C64 112 112 64 196 60C196 144 148 192 64 192Z M78.9 170L172 76.9L179.1 84L86 177.1Z"/>
+  <path d="M48 208L66 190" fill="none" stroke-width="12" stroke-linecap="square"/>
+  </g>
 </svg>
