@@ -92,7 +92,7 @@ impl PdfViewer {
                     .child(
                         icon_button("tb-open", "folder", false, true)
                             .occlude()
-                            .tooltip(tip("Open a PDF", Some(&keys("Ctrl+O"))))
+                            .tooltip(tip("Open a PDF", Some(&keys("Ctrl O"))))
                             .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                     )
                     .child(

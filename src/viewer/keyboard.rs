@@ -1,190 +1,228 @@
-//! Keyboard shortcuts and the page-number box.
+//! Actions, their key bindings, the shortcut list the "?" panel shows, and
+//! the page-number box.
 //!
-//! The full list is shown in the app with F1 (see `ui::overlays`); keep the
-//! two in step via [`SHORTCUTS`].
+//! Bindings live in three key contexts:
+//!
+//! - `Viewer`, on the window root: Ctrl / Cmd shortcuts and function keys.
+//!   They work while typing in a text box (a box's own bindings, such as
+//!   Ctrl C, sit deeper and win).
+//! - `Reader`, on the focused reading area (pages, or the empty state):
+//!   plain keys such as the arrows, Space and "?". The text boxes are not
+//!   inside it, so typing a space in the find box types a space.
+//! - `Dialog`, on the root in place of `Viewer` while a dialog is open: only
+//!   Esc, so nothing else acts behind the dialog.
+//!
+//! Keep [`SHORTCUTS`] in step with [`bind_keys`].
 
 use super::{Overlay, PdfViewer, ZoomMode};
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
 
-/// (keys, action) pairs shown in the shortcuts overlay.
-pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("Ctrl+O", "Open a PDF"),
-    ("Ctrl+F", "Find in document"),
-    ("Enter / Shift+Enter", "Next / previous result"),
-    ("Ctrl+C", "Copy selected text"),
-    ("Ctrl+= / Ctrl+−", "Zoom in / out"),
-    ("Ctrl+0", "Actual size"),
-    ("Ctrl+1 / Ctrl+2", "Fit width / fit page"),
-    ("Ctrl+wheel", "Zoom at the cursor"),
-    ("Ctrl+G", "Go to page"),
-    ("← → / PgUp PgDn", "Previous / next page"),
-    ("Home / End", "First / last page"),
-    ("Space / Shift+Space", "Scroll down / up"),
-    ("Ctrl+B", "Show or hide the sidebar"),
-    ("F11", "Full screen"),
-    ("F1 or ?", "This list"),
-    ("Esc", "Close / clear selection"),
+actions!(
+    viewer,
+    [
+        Open,
+        Find,
+        FindNext,
+        FindPrev,
+        CopySelection,
+        ZoomIn,
+        ZoomOut,
+        ActualSize,
+        FitWidth,
+        FitPage,
+        GoToPage,
+        PrevPage,
+        NextPage,
+        FirstPage,
+        LastPage,
+        ScrollUp,
+        ScrollDown,
+        ScreenUp,
+        ScreenDown,
+        ToggleSidebar,
+        ToggleFullscreen,
+        ToggleHelp,
+        Escape,
+    ]
+);
+
+pub fn bind_keys(cx: &mut App) {
+    let viewer = Some("Viewer");
+    let reader = Some("Reader");
+    cx.bind_keys([
+        KeyBinding::new("secondary-o", Open, viewer),
+        KeyBinding::new("secondary-f", Find, viewer),
+        KeyBinding::new("f3", FindNext, viewer),
+        KeyBinding::new("shift-f3", FindPrev, viewer),
+        KeyBinding::new("secondary-c", CopySelection, viewer),
+        KeyBinding::new("secondary-=", ZoomIn, viewer),
+        KeyBinding::new("secondary-+", ZoomIn, viewer),
+        KeyBinding::new("secondary-shift-=", ZoomIn, viewer),
+        KeyBinding::new("secondary--", ZoomOut, viewer),
+        KeyBinding::new("secondary-_", ZoomOut, viewer),
+        KeyBinding::new("secondary-0", ActualSize, viewer),
+        KeyBinding::new("secondary-1", FitWidth, viewer),
+        KeyBinding::new("secondary-2", FitPage, viewer),
+        KeyBinding::new("secondary-g", GoToPage, viewer),
+        KeyBinding::new("secondary-b", ToggleSidebar, viewer),
+        KeyBinding::new("f11", ToggleFullscreen, viewer),
+        KeyBinding::new("f1", ToggleHelp, viewer),
+        KeyBinding::new("escape", Escape, viewer),
+        KeyBinding::new("escape", Escape, Some("Dialog")),
+        KeyBinding::new("left", PrevPage, reader),
+        KeyBinding::new("pageup", PrevPage, reader),
+        KeyBinding::new("right", NextPage, reader),
+        KeyBinding::new("pagedown", NextPage, reader),
+        KeyBinding::new("up", ScrollUp, reader),
+        KeyBinding::new("down", ScrollDown, reader),
+        KeyBinding::new("space", ScreenDown, reader),
+        KeyBinding::new("shift-space", ScreenUp, reader),
+        KeyBinding::new("home", FirstPage, reader),
+        KeyBinding::new("end", LastPage, reader),
+        // Mac keyboards have no Home / End.
+        KeyBinding::new("secondary-up", FirstPage, reader),
+        KeyBinding::new("secondary-down", LastPage, reader),
+        KeyBinding::new("shift-/", ToggleHelp, reader),
+        KeyBinding::new("?", ToggleHelp, reader),
+    ]);
+    // Full screen on macOS is Ctrl Cmd F; F11 works everywhere.
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, viewer)]);
+    }
+}
+
+/// (group, [(keys, description)]) shown in the shortcuts panel. Keys are
+/// written the Windows / Linux way; [`keys`] turns them into the Mac ones.
+pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Document",
+        &[
+            ("Ctrl O", "Open a PDF"),
+            ("Ctrl F", "Find in document"),
+            ("Enter / Shift Enter", "Next / previous result"),
+            ("F3 / Shift F3", "Next / previous result"),
+            ("Ctrl C", "Copy selected text"),
+            ("Esc", "Close / clear selection"),
+        ],
+    ),
+    (
+        "Pages",
+        &[
+            ("Left / Right", "Previous / next page"),
+            ("PgUp / PgDn", "Previous / next page"),
+            ("Up / Down", "Scroll"),
+            ("Space / Shift Space", "Scroll a screen down / up"),
+            ("Home / End", "First / last page"),
+            ("Ctrl G", "Go to page"),
+        ],
+    ),
+    (
+        "View",
+        &[
+            ("Ctrl = / Ctrl -", "Zoom in / out"),
+            ("Ctrl wheel", "Zoom at the pointer"),
+            ("Ctrl 0", "Actual size"),
+            ("Ctrl 1 / Ctrl 2", "Fit width / fit page"),
+            ("Ctrl B", "Show or hide the sidebar"),
+            ("F11", "Full screen"),
+            ("? / F1", "This panel"),
+        ],
+    ),
 ];
 
-/// Shortcut text as it should read on this system. Labels are written the
-/// Windows/Linux way; on macOS Ctrl becomes ⌘, and keys a Mac keyboard lacks
-/// get the Mac equivalent that `on_key_down` also accepts.
+/// Shortcut text as it reads on this system: as written on Windows and
+/// Linux; on macOS Ctrl becomes Cmd, and keys a Mac keyboard lacks become
+/// the Mac ones that [`bind_keys`] also accepts.
 pub fn keys(label: &str) -> String {
     if !cfg!(target_os = "macos") {
         return label.to_string();
     }
     label
-        .replace("Ctrl+wheel", "⌘ + scroll")
-        .replace("Home / End", "⌘↑ / ⌘↓")
-        .replace("Ctrl+", "⌘")
-        .replace("Shift+", "⇧")
-        .replace("F11", "⌃⌘F")
+        .replace("Ctrl wheel", "Cmd scroll")
+        .replace("Home / End", "Cmd Up / Cmd Down")
+        .replace("Ctrl ", "Cmd ")
+        .replace("F11", "Ctrl Cmd F")
         .replace("Enter", "Return")
 }
 
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
-    pub(crate) fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let mods = event.keystroke.modifiers;
-        let ctrl = mods.control || mods.platform;
-        let shift = mods.shift;
-        let key = event.keystroke.key.as_str();
-        let typing = self.text_input_focused(window, cx);
+    /// True while a dialog (not the shortcuts panel) is open: keys other
+    /// than Esc are not for the viewer then.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.overlay.as_ref().is_some_and(|o| *o != Overlay::Shortcuts)
+    }
 
-        // Modal layers swallow everything except closing them.
-        if key == "escape" && self.open_menu.is_some() {
+    /// The root's key context: `Viewer`, or `Dialog` while a dialog is open.
+    pub(crate) fn root_key_context(&self) -> &'static str {
+        if self.dialog_open() { "Dialog" } else { "Viewer" }
+    }
+
+    /// Hooks every action up to the element carrying the root key context.
+    pub(crate) fn on_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        root.on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                if this.has_document() {
+                    this.open_find(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| this.step_search(1, window, cx)))
+            .on_action(cx.listener(|this, _: &FindPrev, window, cx| this.step_search(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
+                if this.has_selection() {
+                    this.copy_selection(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_step(1, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_step(-1, cx)))
+            .on_action(cx.listener(|this, _: &ActualSize, _, cx| this.set_zoom_mode(ZoomMode::Custom(1.0), cx)))
+            .on_action(cx.listener(|this, _: &FitWidth, _, cx| this.set_zoom_mode(ZoomMode::FitWidth, cx)))
+            .on_action(cx.listener(|this, _: &FitPage, _, cx| this.set_zoom_mode(ZoomMode::FitPage, cx)))
+            .on_action(cx.listener(|this, _: &GoToPage, window, cx| {
+                if this.has_document() {
+                    this.focus_page_input(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PrevPage, window, cx| this.change_page(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &NextPage, window, cx| this.change_page(1, window, cx)))
+            .on_action(cx.listener(|this, _: &FirstPage, window, cx| this.jump_to_page(0, window, cx)))
+            .on_action(cx.listener(|this, _: &LastPage, window, cx| {
+                this.jump_to_page(this.page_count().saturating_sub(1), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_by(-ARROW_SCROLL, window, cx)))
+            .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_by(ARROW_SCROLL, window, cx)))
+            .on_action(cx.listener(|this, _: &ScreenUp, window, cx| {
+                let (_, vh) = this.viewport_size();
+                this.scroll_by(-vh * 0.85, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ScreenDown, window, cx| {
+                let (_, vh) = this.viewport_size();
+                this.scroll_by(vh * 0.85, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
+            .on_action(cx.listener(|this, _: &ToggleHelp, _, cx| this.toggle_shortcuts(cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
+    }
+
+    /// Esc closes or clears the topmost thing: a menu, then a dialog or the
+    /// shortcuts panel, then an edit in the page box, the find bar, and
+    /// finally the text selection.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_menu.is_some() {
             self.close_menu(cx);
-            cx.stop_propagation();
-            return;
+        } else if self.overlay.is_some() {
+            self.close_overlay(window, cx);
+        } else if self.page_input.read(cx).is_focused(window) {
+            self.reset_page_input(window, cx);
+            self.focus_handle.focus(window);
+        } else if self.search_open {
+            self.close_find(window, cx);
+        } else if self.has_selection() {
+            self.clear_selection(cx);
         }
-
-        if self.overlay.is_some() {
-            if key == "escape" {
-                self.close_overlay(window, cx);
-                cx.stop_propagation();
-            }
-            return;
-        }
-
-        if key == "escape" {
-            if self.page_input.read(cx).is_focused(window) {
-                self.reset_page_input(window, cx);
-                self.focus_handle.focus(window);
-            } else if self.search_open {
-                self.close_find(window, cx);
-            } else if self.has_selection() {
-                self.clear_selection(cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
-
-        // Full screen on macOS is Ctrl+Cmd+F (F11 works everywhere).
-        if mods.control && mods.platform && key == "f" {
-            window.toggle_fullscreen();
-            cx.stop_propagation();
-            return;
-        }
-
-        if ctrl {
-            let handled = match key {
-                // Cmd+↑ / Cmd+↓: first / last page (Mac keyboards lack Home/End).
-                "up" if !typing && self.has_document() => {
-                    self.jump_to_page(0, window, cx);
-                    true
-                }
-                "down" if !typing && self.has_document() => {
-                    self.jump_to_page(self.page_count().saturating_sub(1), window, cx);
-                    true
-                }
-                "o" => {
-                    self.open_dialog(window, cx);
-                    true
-                }
-                "f" if self.has_document() => {
-                    self.open_find(window, cx);
-                    true
-                }
-                "g" if self.has_document() => {
-                    self.focus_page_input(window, cx);
-                    true
-                }
-                "b" => {
-                    self.toggle_sidebar(cx);
-                    true
-                }
-                // Let text boxes handle their own copy.
-                "c" if !typing && self.has_selection() => {
-                    self.copy_selection(window, cx);
-                    true
-                }
-                "=" | "+" => {
-                    self.zoom_step(1, cx);
-                    true
-                }
-                "-" | "_" => {
-                    self.zoom_step(-1, cx);
-                    true
-                }
-                "0" => {
-                    self.set_zoom_mode(ZoomMode::Custom(1.0), cx);
-                    true
-                }
-                "1" => {
-                    self.set_zoom_mode(ZoomMode::FitWidth, cx);
-                    true
-                }
-                "2" => {
-                    self.set_zoom_mode(ZoomMode::FitPage, cx);
-                    true
-                }
-                _ => false,
-            };
-            if handled {
-                cx.stop_propagation();
-            }
-            return;
-        }
-
-        match key {
-            "f1" => {
-                self.overlay = Some(Overlay::Shortcuts);
-                cx.notify();
-                return;
-            }
-            "f11" => {
-                window.toggle_fullscreen();
-                return;
-            }
-            "f3" => {
-                self.step_search(if shift { -1 } else { 1 }, window, cx);
-                return;
-            }
-            _ => {}
-        }
-
-        if typing {
-            return;
-        }
-
-        let (_, vh) = self.viewport_size();
-        match key {
-            "/" if shift => {
-                self.overlay = Some(Overlay::Shortcuts);
-                cx.notify();
-            }
-            "left" | "pageup" => self.change_page(-1, window, cx),
-            "right" | "pagedown" => self.change_page(1, window, cx),
-            "up" => self.scroll_by(-ARROW_SCROLL, window, cx),
-            "down" => self.scroll_by(ARROW_SCROLL, window, cx),
-            "space" => self.scroll_by(if shift { -vh * 0.85 } else { vh * 0.85 }, window, cx),
-            "home" => self.jump_to_page(0, window, cx),
-            "end" => self.jump_to_page(self.page_count().saturating_sub(1), window, cx),
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 
     /// Shows the current page in the page box, unless the user is typing in it.

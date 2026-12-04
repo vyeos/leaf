@@ -80,7 +80,7 @@ impl PdfViewer {
             .gap(px(GROUP_GAP))
             .child(
                 icon_button("toggle-sidebar", "sidebar", self.sidebar_open, true)
-                    .tooltip(tip("Sidebar", Some(&keys("Ctrl+B"))))
+                    .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
             .child(divider())
@@ -119,7 +119,7 @@ impl PdfViewer {
             .child(divider())
             .child(
                 icon_button("find", "search", self.search_open, has_doc)
-                    .tooltip(tip("Find", Some(&keys("Ctrl+F"))))
+                    .tooltip(tip("Find", Some(&keys("Ctrl F"))))
                     .when(has_doc, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| {
                             if this.search_open {
@@ -140,7 +140,7 @@ impl PdfViewer {
             .gap(px(GROUP_GAP))
             .child(
                 icon_button("zoom-out", "zoom-out", false, has_doc)
-                    .tooltip(tip("Zoom out", Some(&keys("Ctrl+-"))))
+                    .tooltip(tip("Zoom out", Some(&keys("Ctrl -"))))
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_step(-1, cx))),
             )
             .child(
@@ -173,7 +173,7 @@ impl PdfViewer {
             )
             .child(
                 icon_button("zoom-in", "zoom-in", false, has_doc)
-                    .tooltip(tip("Zoom in", Some(&keys("Ctrl+="))))
+                    .tooltip(tip("Zoom in", Some(&keys("Ctrl ="))))
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_step(1, cx))),
             )
     }
@@ -188,9 +188,9 @@ impl PdfViewer {
             }))
         };
         let mut panel = menu::panel("zoom-menu-panel")
-            .child(item("z-fit-width", "Fit width", ZoomMode::FitWidth, "Ctrl+1", cx))
-            .child(item("z-fit-page", "Fit page", ZoomMode::FitPage, "Ctrl+2", cx))
-            .child(item("z-actual", "Actual size", ZoomMode::Custom(1.0), "Ctrl+0", cx))
+            .child(item("z-fit-width", "Fit width", ZoomMode::FitWidth, "Ctrl 1", cx))
+            .child(item("z-fit-page", "Fit page", ZoomMode::FitPage, "Ctrl 2", cx))
+            .child(item("z-actual", "Actual size", ZoomMode::Custom(1.0), "Ctrl 0", cx))
             .child(menu::separator());
         for (i, preset) in ZOOM_PRESETS.into_iter().enumerate() {
             let checked = matches!(mode, ZoomMode::Custom(_)) && (zoom - preset).abs() < 0.005;
@@ -273,7 +273,7 @@ impl PdfViewer {
                     })
                 };
                 let panel = menu::panel("more-menu-panel")
-                    .child(action("m-copy", "Copy selection", has_selection, Some(keys("Ctrl+C")), |v, w, cx| v.copy_selection(w, cx), cx))
+                    .child(action("m-copy", "Copy selection", has_selection, Some(keys("Ctrl C")), |v, w, cx| v.copy_selection(w, cx), cx))
                     .child(action("m-copy-page", "Copy page text", has_doc, None, |v, w, cx| v.copy_page_text(w, cx), cx))
                     .child(menu::separator())
                     .child(action("m-save", "Save a copy…", has_doc, None, |v, w, cx| v.save_copy(w, cx), cx))

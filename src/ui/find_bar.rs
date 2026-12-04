@@ -6,6 +6,7 @@ use gpui::{prelude::*, *};
 use super::widgets::{chip, icon_button, tip};
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::PdfViewer;
+use crate::viewer::keyboard::keys;
 
 pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoElement {
     let status = viewer.search_status();
@@ -35,12 +36,12 @@ pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoEleme
         )
         .child(
             icon_button("find-prev", "up", false, has_results)
-                .tooltip(tip("Previous result", Some("Shift Enter")))
+                .tooltip(tip("Previous result", Some(&keys("Shift Enter"))))
                 .on_click(cx.listener(|this, _, window, cx| this.step_search(-1, window, cx))),
         )
         .child(
             icon_button("find-next", "down", false, has_results)
-                .tooltip(tip("Next result", Some("Enter")))
+                .tooltip(tip("Next result", Some(&keys("Enter"))))
                 .on_click(cx.listener(|this, _, window, cx| this.step_search(1, window, cx))),
         )
         .child(

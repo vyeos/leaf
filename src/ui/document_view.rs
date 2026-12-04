@@ -10,7 +10,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 
-/// How strongly Ctrl+wheel zooms per pixel of scroll.
+/// How strongly Ctrl + wheel zooms per pixel of scroll.
 const WHEEL_ZOOM_RATE: f32 = 0.003;
 
 impl PdfViewer {
@@ -51,7 +51,12 @@ impl PdfViewer {
         let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
         let dragging = |axis| self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Pages && d.axis == axis);
         let (drag_v, drag_h) = (dragging(Axis::Vertical), dragging(Axis::Horizontal));
+        // The reading area holds keyboard focus and the `Reader` key context; the
+        // find bar sits outside it, so keys typed there stay in the find box.
         let pages_area = div()
+            .id("reader")
+            .track_focus(&self.focus_handle)
+            .when(!self.dialog_open(), |d| d.key_context("Reader"))
             .relative()
             .flex_1()
             .min_h_0()
@@ -67,7 +72,7 @@ impl PdfViewer {
             )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Horizontal, both, drag_h, cx))
-            // Ctrl+wheel zoom. Registered in the capture phase so the scroll
+            // Ctrl + wheel zoom. Registered in the capture phase so the scroll
             // area never sees the event and doesn't scroll at the same time.
             .child(
                 canvas(

@@ -18,6 +18,10 @@ impl PdfViewer {
     pub(crate) fn render_stage_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("stage-state")
+            // The reading area when nothing is open: it holds focus and the
+            // `Reader` key context, so "?" works here too.
+            .track_focus(&self.focus_handle)
+            .when(!self.dialog_open(), |d| d.key_context("Reader"))
             .relative()
             .flex_1()
             .h_full()
@@ -76,7 +80,7 @@ impl PdfViewer {
                             .flex()
                             .gap(px(8.))
                             .child(
-                                primary_button("open-file", "folder", "Open file", Some(&keys("Ctrl+O")))
+                                primary_button("open-file", "folder", "Open file", Some(&keys("Ctrl O")))
                                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                             )
                             .child(
@@ -130,7 +134,7 @@ impl PdfViewer {
                         .flex()
                         .gap(px(8.))
                         .child(
-                            primary_button("open-other", "folder", "Open another file", Some(&keys("Ctrl+O")))
+                            primary_button("open-other", "folder", "Open another file", Some(&keys("Ctrl O")))
                                 .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                         )
                         .child(ghost_button("dismiss-error", "Back", Some("Esc")).on_click(cx.listener(|this, _, _, cx| {

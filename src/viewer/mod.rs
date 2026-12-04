@@ -352,12 +352,4 @@ impl PdfViewer {
             cx.notify();
         }
     }
-
-    /// True while the user is typing into one of our text boxes, so plain
-    /// keys (arrows, space, letters) should go to the box, not the viewer.
-    pub(crate) fn text_input_focused(&self, window: &Window, cx: &App) -> bool {
-        self.search_input.read(cx).is_focused(window)
-            || self.page_input.read(cx).is_focused(window)
-            || self.password_input.read(cx).is_focused(window)
-    }
 }

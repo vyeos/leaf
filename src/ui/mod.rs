@@ -5,7 +5,8 @@
 //! │ sidebar │ document_view (find_bar docked on top)          │
 //! │         │   or stage: nothing open / can't open           │
 //! ├──────────────────────── bars: control bar ───────────────┤
-//! overlays: dialogs (shortcuts, properties, password)
+//! help: the "?" shortcuts panel, over the content
+//! overlays: dialogs (properties, password)
 //! full screen: the title bar hides
 //! ```
 //!
@@ -17,6 +18,7 @@
 mod bars;
 mod document_view;
 mod find_bar;
+mod help;
 pub mod input;
 mod menu;
 mod overlays;
@@ -43,12 +45,12 @@ impl Render for PdfViewer {
             .then(|| self.visible_thumb_range());
         self.request_renders(&visible, thumbs);
 
-        // The content: sidebar and pages. Focus lives here, not on the window root:
-        // GPUI marks mouse-downs inside a focusable element as handled, which on
+        // The content: sidebar and pages (or the empty state). Focus lives in the
+        // reading area inside it (see `document_view` and `stage`), not on the window
+        // root: GPUI marks mouse-downs inside a focusable element as handled, which on
         // Windows would swallow the title bar's press and stop the OS dragging the window.
         let main = div()
             .id("content")
-            .track_focus(&self.focus_handle)
             .relative()
             .flex()
             .flex_1()
@@ -70,12 +72,12 @@ impl Render for PdfViewer {
                     .border(px(size::DROP_EDGE))
                     .border_color(gpui::transparent_black())
                     .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(theme::accent()).bg(theme::accent_subtle())),
-            );
+            )
+            .when(self.shortcuts_open(), |d| d.child(self.render_help(cx)));
 
-        div()
-            .id("root")
+        let root = div().id("root").key_context(self.root_key_context());
+        self.on_actions(root, cx)
             .relative()
-            .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .flex()
             .flex_col()

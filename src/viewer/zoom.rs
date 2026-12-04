@@ -1,5 +1,5 @@
 //! Zoom: presets, fit width / fit page, and zooming around a point (the cursor
-//! for Ctrl+wheel and pinch) so the content under it stays put.
+//! for Ctrl + wheel) so the content under it stays put.
 
 use super::{
     PdfViewer, ViewMode,
@@ -113,7 +113,7 @@ impl PdfViewer {
         }
     }
 
-    /// Smooth zoom by a factor around a window position (Ctrl+wheel, pinch).
+    /// Smooth zoom by a factor around a window position (Ctrl + wheel).
     pub(crate) fn zoom_at(&mut self, factor: f32, anchor: Point<Pixels>, cx: &mut Context<Self>) {
         if self.doc.is_none() {
             return;

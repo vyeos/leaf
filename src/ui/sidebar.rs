@@ -23,6 +23,9 @@ impl PdfViewer {
             .bg(theme::chrome())
             .border_r_1()
             .border_color(theme::border())
+            // A press in the sidebar gives the keys back to the pages, so the
+            // arrows page on after clicking a thumbnail.
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, _| this.focus_handle.focus(window)))
             .child(self.render_sidebar_tabs(cx))
             .child(match self.sidebar_tab {
                 SidebarTab::Thumbnails => self.render_thumbnails(cx).into_any_element(),
