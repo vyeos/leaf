@@ -48,6 +48,11 @@ sidebar and the find bar. This copy describes the rules as Leaf uses them.
 - GPUI has no letter spacing, so tracked capitals are built letter by letter
   (`label()` in `src/ui/widgets.rs`: 1.5 px between letters, 6 px between
   words).
+- Small mono beside Barlow (the size and page count in the title bar,
+  recent-file folders, keys in buttons and menus, outline page numbers)
+  would sit about 0.65 px high, from the two fonts' hhea metrics.
+  `mono_beside_text()` in `src/ui/widgets.rs` drops it onto the same optical
+  center. Mono alone in its own box (key caps, page badges) doesn't need it.
 - Sentence case everywhere except small labels. Short, plain copy: "Open a
   PDF to read it". Error messages say what happened and stop.
 

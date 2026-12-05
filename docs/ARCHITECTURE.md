@@ -22,7 +22,8 @@ reader: PDFium, its render worker, and rendering at fixed zoom levels.
   buttons, notifications) are small house versions in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
-  for PDFium, `rfd` for the native open and save dialogs, and
+  for PDFium, `rfd` for the native open and save dialogs (with
+  `raw-window-handle` to parent them to the window), and
   `unicode-segmentation` for the text input's cursor movement.
 - **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
   document, render a page to an image, extract characters and text, search,
@@ -212,6 +213,14 @@ itself in as `family::AppInfo` (`main.rs`).
   removed `ENOATTR` on Linux (see `patches/README.md` for when to drop it).
 - `settings.rs`: a small line-based `state.txt` in the per-user settings
   folder, with no extra dependencies.
+- **File dialogs** (Open and Save a copy, in `viewer/document.rs`) use
+  `rfd::AsyncFileDialog` awaited in `cx.spawn_in`, never the blocking
+  `rfd::FileDialog`: a blocking dialog spins a nested message loop that
+  re-enters the window while the view is mid-update, which aborted the app.
+  The dialog is parented to Leaf's window so it can't open behind it. gpui
+  0.2 panics when asked for a Windows display handle, which rfd's
+  `set_parent` always does, so `DialogParent` answers that one itself and
+  passes the window handle through.
 
 ## Build profile
 
