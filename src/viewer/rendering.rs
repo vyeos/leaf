@@ -7,7 +7,7 @@
 
 use super::{
     PdfViewer,
-    layout::{PX_PER_PT, THUMB_RENDER_W},
+    layout::PX_PER_PT,
 };
 use crate::pdf::RenderResult;
 use gpui::*;
@@ -17,6 +17,9 @@ use std::sync::Arc;
 /// current zoom is used.
 const ZOOM_BUCKETS: [f32; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0];
 const MAX_CACHED_PAGES: usize = 48;
+/// Thumbnails kept: those around the sidebar's scroll position and around the
+/// page being read. A Letter page 300 px wide is about 0.5 MB.
+const MAX_CACHED_THUMBS: usize = 80;
 
 impl PdfViewer {
     pub(crate) fn render_zoom(&self) -> f32 {
@@ -79,6 +82,7 @@ impl PdfViewer {
         }
 
         self.evict_far_pages(target_bucket, cx);
+        self.evict_far_thumbs(cx);
         if changed {
             cx.notify();
         }
@@ -100,6 +104,31 @@ impl PdfViewer {
                 cx.drop_image(old, None);
             }
         }
+    }
+
+    /// Keeps the thumbnail cache bounded, dropping those farthest from both
+    /// the sidebar's scroll position and the page being read.
+    fn evict_far_thumbs(&mut self, cx: &mut Context<Self>) {
+        if self.thumb_cache.len() <= MAX_CACHED_THUMBS {
+            return;
+        }
+        let cur = self.current_page;
+        let (first, last) = self.visible_thumb_range();
+        let sidebar = (first + last) / 2;
+        let mut keys: Vec<usize> = self.thumb_cache.keys().copied().collect();
+        keys.sort_by_key(|&i| i.abs_diff(cur).min(i.abs_diff(sidebar)));
+        for key in keys.into_iter().skip(MAX_CACHED_THUMBS) {
+            if let Some(old) = self.thumb_cache.remove(&key) {
+                cx.drop_image(old, None);
+            }
+        }
+    }
+
+    /// Whether a thumbnail at least `width` device pixels wide is cached.
+    fn has_thumb(&self, page_index: usize, width: i32) -> bool {
+        self.thumb_cache
+            .get(&page_index)
+            .is_some_and(|img| img.size(0).width.0 >= width)
     }
 
     /// Tells the worker which pages and thumbnails are needed for this frame.
@@ -131,19 +160,20 @@ impl PdfViewer {
 
         // Always keep the current page's thumbnail ready as a fallback, even
         // with the sidebar closed.
+        let thumb_w = self.thumb_render_width();
         let mut thumbs: Vec<(usize, i32)> = Vec::new();
         if let Some((first, last)) = thumb_range {
             let center = (first + last) / 2;
             thumbs.extend(
                 (first..=last)
-                    .filter(|i| !self.thumb_cache.contains_key(i))
-                    .map(|i| (i, THUMB_RENDER_W)),
+                    .filter(|&i| !self.has_thumb(i, thumb_w))
+                    .map(|i| (i, thumb_w)),
             );
             thumbs.sort_by_key(|&(i, _)| i.abs_diff(center));
         }
         for &i in visible {
-            if !self.thumb_cache.contains_key(&i) && !thumbs.iter().any(|t| t.0 == i) {
-                thumbs.push((i, THUMB_RENDER_W));
+            if !self.has_thumb(i, thumb_w) && !thumbs.iter().any(|t| t.0 == i) {
+                thumbs.push((i, thumb_w));
             }
         }
         self.worker

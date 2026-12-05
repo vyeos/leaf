@@ -18,8 +18,9 @@ pub const PAGE_PADDING: f32 = 24.0;
 pub const THUMB_PAD: f32 = 6.0;
 pub const THUMB_GAP: f32 = 6.0;
 pub const THUMB_SIDE_INSET: f32 = 10.0;
-/// Thumbnails are rendered once at this width and scaled to the sidebar.
-pub const THUMB_RENDER_W: i32 = 360;
+/// Thumbnail renders are rounded up to a multiple of this many device pixels,
+/// so resizing the sidebar re-renders only when it grows past a step.
+pub const THUMB_RENDER_STEP: f32 = 40.0;
 
 /// One page's position inside the scrollable content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -140,6 +141,14 @@ impl PdfViewer {
     /// Width of a thumbnail image in the sidebar.
     pub(crate) fn thumb_width(&self) -> f32 {
         (self.sidebar_width - THUMB_SIDE_INSET * 2.0 - THUMB_PAD * 2.0).max(60.0)
+    }
+
+    /// Width in device pixels to render thumbnails at: the sidebar's, rounded
+    /// up to a [`THUMB_RENDER_STEP`]. A thumbnail costs width × height × 4
+    /// bytes, so it is never rendered wider than it is shown.
+    pub(crate) fn thumb_render_width(&self) -> i32 {
+        let device = self.thumb_width() * self.scale_factor;
+        ((device / THUMB_RENDER_STEP).ceil() * THUMB_RENDER_STEP) as i32
     }
 
     pub(crate) fn thumb_image_height(&self, doc: &OpenDocument, page_index: usize) -> f32 {
