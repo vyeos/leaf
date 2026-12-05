@@ -8,6 +8,16 @@ use gpui::{prelude::*, *};
 
 use crate::theme::{self, MONO_FONT, UI_FONT};
 
+/// Small mono text (a key, a size, a page number) that sits in a row beside
+/// UI text. GPUI centers each line box on the fonts' hhea metrics, which put
+/// Barlow's capitals 0.05 em below the box's middle and Azeret Mono's right on
+/// it, so at our sizes the mono reads ~0.65px high next to 14px UI text. The
+/// drop puts both on the same optical center. Mono alone in its own box (key
+/// caps, page badges, the control bar) is centered already and doesn't need it.
+pub fn mono_beside_text(size: f32) -> Div {
+    div().font_family(MONO_FONT).text_size(px(size)).relative().top(px(0.65))
+}
+
 pub fn brand_mark() -> impl IntoElement {
     svg().flex_none().path("icons/leaf.svg").size(px(15.)).text_color(theme::accent())
 }
@@ -74,10 +84,8 @@ pub fn primary_button(id: &'static str, icon: &'static str, label: &'static str,
         .child(label)
         .when_some(key.map(str::to_string), |d, key| {
             d.child(
-                div()
+                mono_beside_text(11.)
                     .ml(px(4.))
-                    .font_family(MONO_FONT)
-                    .text_size(px(11.))
                     .text_color(theme::on_accent().opacity(0.6))
                     .child(key),
             )
@@ -102,7 +110,7 @@ pub fn ghost_button(id: &'static str, label: &'static str, key: Option<&str>) ->
         .active(|s| s.bg(theme::active()))
         .child(label)
         .when_some(key.map(str::to_string), |d, key| {
-            d.child(div().font_family(MONO_FONT).text_size(px(11.)).text_color(theme::text_faint()).child(key))
+            d.child(mono_beside_text(11.).text_color(theme::text_faint()).child(key))
         })
 }
 

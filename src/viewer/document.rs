@@ -10,17 +10,50 @@ use crate::{
 };
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
+};
 use std::path::PathBuf;
+
+/// Our window, as the parent rfd wants for a dialog. GPUI's Windows window
+/// panics when asked for a display handle (`unimplemented!()` in gpui 0.2),
+/// which rfd's `set_parent` always does, so on Windows answer that one with
+/// the platform's only display handle and pass the rest through.
+struct DialogParent<'a>(&'a Window);
+
+impl HasWindowHandle for DialogParent<'_> {
+    fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
+        HasWindowHandle::window_handle(self.0)
+    }
+}
+
+impl HasDisplayHandle for DialogParent<'_> {
+    fn display_handle(&self) -> std::result::Result<DisplayHandle<'_>, HandleError> {
+        if cfg!(windows) { Ok(DisplayHandle::windows()) } else { HasDisplayHandle::display_handle(self.0) }
+    }
+}
 
 impl PdfViewer {
     pub(crate) fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut dialog = rfd::FileDialog::new().add_filter("PDF documents", &["pdf"]);
+        // The async dialog runs off the UI thread, parented to our window. A
+        // blocking dialog spins a nested message loop that re-enters the window
+        // while this view is mid-update, which crashed the app.
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .add_filter("PDF documents", &["pdf"])
+            .set_parent(&DialogParent(window));
         if let Some(dir) = self.doc.as_ref().and_then(|d| d.path.parent()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(path) = dialog.pick_file() {
-            self.open_path(path, None, window, cx);
-        }
+        let picked = dialog.pick_file();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(file) = picked.await else {
+                return;
+            };
+            let path = file.path().to_path_buf();
+            this.update_in(cx, |this, window, cx| this.open_path(path, None, window, cx))
+                .ok();
+        })
+        .detach();
     }
 
     /// Opens a file, asking for a password if needed. Errors become on-screen messages.
@@ -195,27 +228,36 @@ impl PdfViewer {
         cx.notify();
     }
 
-    pub(crate) fn save_copy(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = &self.doc else {
             return;
         };
         let source = doc.path.clone();
-        let mut dialog = rfd::FileDialog::new()
+        // Async for the same reason as `open_dialog`.
+        let mut dialog = rfd::AsyncFileDialog::new()
             .add_filter("PDF documents", &["pdf"])
-            .set_file_name(doc.file_name());
+            .set_file_name(doc.file_name())
+            .set_parent(&DialogParent(window));
         if let Some(dir) = source.parent() {
             dialog = dialog.set_directory(dir);
         }
-        let Some(target) = dialog.save_file() else {
-            return;
-        };
-        if target == source {
-            return;
-        }
-        match std::fs::copy(&source, &target) {
-            Ok(_) => self.show_osd(format!("Saved a copy to {}", target.display()), cx),
-            Err(err) => self.show_error(format!("Could not save the copy: {err}"), cx),
-        }
+        let picked = dialog.save_file();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(file) = picked.await else {
+                return;
+            };
+            let target = file.path().to_path_buf();
+            if target == source {
+                return;
+            }
+            let result = std::fs::copy(&source, &target);
+            this.update(cx, |this, cx| match result {
+                Ok(_) => this.show_osd(format!("Saved a copy to {}", target.display()), cx),
+                Err(err) => this.show_error(format!("Could not save the copy: {err}"), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn show_properties(&mut self, cx: &mut Context<Self>) {

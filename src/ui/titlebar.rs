@@ -3,8 +3,8 @@
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{brand_mark, icon_button, path_tip, tip};
-use crate::theme::{self, MONO_FONT, size};
+use super::widgets::{brand_mark, icon_button, mono_beside_text, path_tip, tip};
+use crate::theme::{self, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::document::format_bytes;
 use crate::viewer::keys::keys;
@@ -160,5 +160,5 @@ impl PdfViewer {
 
 /// Page count and file size, in mono after the name.
 fn render_details(details: String) -> impl IntoElement {
-    div().flex_none().font_family(MONO_FONT).text_size(px(11.5)).text_color(theme::text_faint()).child(details)
+    mono_beside_text(11.5).flex_none().text_color(theme::text_faint()).child(details)
 }

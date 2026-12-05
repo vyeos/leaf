@@ -23,8 +23,6 @@ actions!(
     [
         Open,
         Find,
-        FindNext,
-        FindPrev,
         CopySelection,
         ZoomIn,
         ZoomOut,
@@ -54,8 +52,6 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("secondary-o", Open, viewer),
         KeyBinding::new("secondary-f", Find, viewer),
-        KeyBinding::new("f3", FindNext, viewer),
-        KeyBinding::new("shift-f3", FindPrev, viewer),
         KeyBinding::new("secondary-c", CopySelection, viewer),
         KeyBinding::new("secondary-=", ZoomIn, viewer),
         KeyBinding::new("secondary-+", ZoomIn, viewer),
@@ -103,7 +99,6 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl O", "Open a PDF"),
             ("Ctrl F", "Find in document"),
             ("Enter / Shift Enter", "Next / previous result"),
-            ("F3 / Shift F3", "Next / previous result"),
             ("Ctrl C", "Copy selected text"),
             ("Esc", "Close / clear selection"),
         ],
@@ -171,8 +166,6 @@ impl PdfViewer {
                     this.open_find(window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &FindNext, window, cx| this.step_search(1, window, cx)))
-            .on_action(cx.listener(|this, _: &FindPrev, window, cx| this.step_search(-1, window, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
                 if this.has_selection() {
                     this.copy_selection(window, cx);

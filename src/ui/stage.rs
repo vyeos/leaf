@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{ghost_button, label, path_tip, primary_button};
+use super::widgets::{ghost_button, label, mono_beside_text, path_tip, primary_button};
 use crate::theme::{self, MONO_FONT, UI_FONT};
 use crate::viewer::PdfViewer;
 use crate::viewer::keys::keys;
@@ -219,11 +219,9 @@ fn recent_row(i: usize, path: PathBuf, width: f32, window: &Window, cx: &mut Con
         .child(div().flex_none().whitespace_nowrap().child(name))
         .when(!dir.is_empty(), |d| {
             d.child(
-                div()
+                mono_beside_text(DIR_SIZE)
                     .flex_none()
                     .whitespace_nowrap()
-                    .font_family(MONO_FONT)
-                    .text_size(px(DIR_SIZE))
                     .text_color(theme::text_faint())
                     .child(dir),
             )

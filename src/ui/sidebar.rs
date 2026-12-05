@@ -4,7 +4,7 @@
 use gpui::{prelude::*, *};
 
 use super::scrollbar::{ScrollTarget, scrollbar};
-use super::widgets::label;
+use super::widgets::{label, mono_beside_text};
 use crate::theme::{self, MONO_FONT, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
@@ -200,10 +200,8 @@ impl PdfViewer {
                 .child(div().flex_1().min_w_0().truncate().child(item.title.clone()))
                 .when_some(page, |el, p| {
                     el.child(
-                        div()
+                        mono_beside_text(11.)
                             .flex_none()
-                            .font_family(MONO_FONT)
-                            .text_size(px(11.))
                             .text_color(theme::text_faint())
                             .child((p + 1).to_string()),
                     )

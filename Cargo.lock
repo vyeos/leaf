@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "leaf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -3023,6 +3023,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pdfium-render",
+ "raw-window-handle",
  "resvg 0.49.0",
  "rfd",
  "sha2 0.10.9",

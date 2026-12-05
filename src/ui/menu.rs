@@ -5,8 +5,8 @@
 
 use gpui::{prelude::*, *};
 
-use super::widgets::label;
-use crate::theme::{self, MONO_FONT};
+use super::widgets::{label, mono_beside_text};
+use crate::theme;
 
 /// Places `menu` at the corner of its parent given by `at`, growing away
 /// from it towards `grow` (for example `at` = top-right, `grow` = bottom-right
@@ -72,7 +72,7 @@ pub fn row(
         )
         .child(div().flex_1().min_w_0().truncate().text_color(if checked { theme::text() } else { theme::text_muted() }).child(text.into()))
         .when_some(key, |d, key| {
-            d.child(div().flex_none().pl(px(16.)).font_family(MONO_FONT).text_size(px(11.)).text_color(theme::text_faint()).child(key))
+            d.child(mono_beside_text(11.).flex_none().pl(px(16.)).text_color(theme::text_faint()).child(key))
         })
 }
 
