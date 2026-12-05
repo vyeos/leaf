@@ -92,34 +92,29 @@ pub fn render_page_image(
         .get(page_index as i32)
         .map_err(|e| anyhow::anyhow!("Page {page_index} not found: {e}"))?;
 
+    let width = target_width_px.clamp(16, MAX_RENDER_WIDTH_PX);
     let config = PdfRenderConfig::new()
-        .set_target_width(target_width_px.clamp(16, MAX_RENDER_WIDTH_PX))
+        .set_target_width(width)
         .set_format(PdfBitmapFormat::BGRA)
         // pdfium-render defaults to FPDF_REVERSE_BYTE_ORDER (RGBA output). gpui's
         // RenderImage expects BGRA, so keep pdfium's native byte order.
         .set_reverse_byte_order(false);
+    // The height PDFium will render at for this width (as pdfium-render works
+    // it out), so the buffer can be made before rendering.
+    let scale = width as f32 / page.width().value;
+    let height = ((page.height().value * scale).round() as i32).max(1);
 
-    let bitmap = page.render_with_config(&config)?;
-    let width = bitmap.width().max(1) as u32;
-    let height = bitmap.height().max(1) as u32;
-    let raw = bitmap.as_raw_bytes();
-
-    let expected_len = (width as usize) * (height as usize) * 4;
-    let mut bgra_bytes = if raw.len() == expected_len {
-        raw
-    } else {
-        // Rows are padded to a stride; repack them tightly.
-        let stride = raw.len() / (height as usize).max(1);
-        let row_bytes = (width as usize) * 4;
-        let mut tightly_packed = Vec::with_capacity(expected_len);
-        for y in 0..(height as usize) {
-            let start = y * stride;
-            tightly_packed.extend_from_slice(&raw[start..start + row_bytes]);
-        }
-        tightly_packed
-    };
+    // PDFium renders straight into the buffer the texture keeps: no bitmap of
+    // its own to copy out of. BGRA rows are 4-byte aligned, so they are
+    // already tightly packed.
+    let mut bgra_bytes = vec![0u8; width as usize * height as usize * 4];
+    {
+        let mut bitmap = PdfBitmap::from_bytes(width, height, PdfBitmapFormat::BGRA, &mut bgra_bytes)?;
+        page.render_into_bitmap_with_config(&mut bitmap, &config)?;
+    }
     tone.apply(&mut bgra_bytes);
 
+    let (width, height) = (width as u32, height as u32);
     let buffer = RgbaImage::from_raw(width, height, bgra_bytes)
         .ok_or_else(|| anyhow::anyhow!("Invalid bitmap dimensions {width}x{height}"))?;
     Ok(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
@@ -159,6 +154,23 @@ mod tests {
         let bytes = image.as_bytes(0).unwrap();
         // Fill colour is R=255 G=40 B=10; gpui expects BGRA.
         assert_eq!(&bytes[..4], &[10, 40, 255, 255]);
+    }
+
+    #[test]
+    fn rendering_into_our_buffer_matches_pdfiums_own_bitmap() {
+        let doc = red_page_doc();
+        for width in [16, 123, 600] {
+            let image = render_page_image(&doc, 0, width, PageTone::Light).unwrap();
+            let page = doc.pages().get(0).unwrap();
+            let config = PdfRenderConfig::new()
+                .set_target_width(width)
+                .set_format(PdfBitmapFormat::BGRA)
+                .set_reverse_byte_order(false);
+            let bitmap = page.render_with_config(&config).unwrap();
+            let size = image.size(0);
+            assert_eq!((size.width.0, size.height.0), (bitmap.width(), bitmap.height()));
+            assert_eq!(image.as_bytes(0).unwrap(), bitmap.as_raw_bytes().as_slice());
+        }
     }
 
     #[test]
