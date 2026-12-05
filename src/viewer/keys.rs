@@ -64,17 +64,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-f", Find, viewer),
         KeyBinding::new("secondary-c", CopySelection, viewer),
         KeyBinding::new("secondary-=", ZoomIn, viewer),
-        KeyBinding::new("secondary-+", ZoomIn, viewer),
-        KeyBinding::new("secondary-shift-=", ZoomIn, viewer),
         KeyBinding::new("secondary--", ZoomOut, viewer),
-        KeyBinding::new("secondary-_", ZoomOut, viewer),
-        KeyBinding::new("secondary-0", ActualSize, viewer),
-        KeyBinding::new("secondary-1", FitWidth, viewer),
-        KeyBinding::new("secondary-2", FitPage, viewer),
+        KeyBinding::new("secondary-0", FitPage, viewer),
+        KeyBinding::new("secondary-1", ActualSize, viewer),
+        KeyBinding::new("secondary-2", FitWidth, viewer),
         KeyBinding::new("secondary-g", GoToPage, viewer),
         KeyBinding::new("secondary-b", ToggleSidebar, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
-        KeyBinding::new("f1", ToggleHelp, viewer),
         KeyBinding::new("secondary-,", ToggleSettings, viewer),
         KeyBinding::new("escape", Escape, viewer),
         KeyBinding::new("escape", Escape, Some("Dialog")),
@@ -93,11 +89,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-down", LastPage, reader),
         KeyBinding::new("shift-/", ToggleHelp, reader),
         KeyBinding::new("?", ToggleHelp, reader),
+        KeyBinding::new("f", ToggleFullscreen, reader),
     ]);
-    // Full screen on macOS is Ctrl Cmd F; F11 works everywhere.
+    // Mac tab keys: Cmd Tab is the system's app switcher.
     if cfg!(target_os = "macos") {
         cx.bind_keys([
-            KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, viewer),
             KeyBinding::new("cmd-shift-]", NextTab, viewer),
             KeyBinding::new("cmd-shift-[", PrevTab, viewer),
             KeyBinding::new("cmd-}", NextTab, viewer),
@@ -144,11 +140,12 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Ctrl = / Ctrl -", "Zoom in / out"),
             ("Ctrl wheel", "Zoom at the pointer"),
-            ("Ctrl 0", "Actual size"),
-            ("Ctrl 1 / Ctrl 2", "Fit width / fit page"),
+            ("Ctrl 0", "Fit page"),
+            ("Ctrl 1", "Actual size"),
+            ("Ctrl 2", "Fit width"),
             ("Ctrl B", "Show or hide the sidebar"),
-            ("F11", "Full screen"),
-            ("? / F1", "This panel"),
+            ("F / F11", "Full screen"),
+            ("?", "This panel"),
             ("Ctrl ,", "Theme and updates"),
         ],
     ),
@@ -167,7 +164,6 @@ pub fn keys(label: &str) -> String {
         .replace("Ctrl wheel", "Cmd scroll")
         .replace("Home / End", "Cmd Up / Cmd Down")
         .replace("Ctrl ", "Cmd ")
-        .replace("F11", "Ctrl Cmd F")
         .replace("Enter", "Return")
 }
 
@@ -238,8 +234,8 @@ impl PdfViewer {
     }
 
     /// Esc closes or clears the topmost thing: a menu, then a dialog or the
-    /// shortcuts panel, then an edit in the page box, the find bar, and
-    /// finally the text selection.
+    /// shortcuts panel, then an edit in the page box, the find bar, the
+    /// text selection, and last full screen.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_menu.is_some() {
             self.close_menu(cx);
@@ -252,6 +248,8 @@ impl PdfViewer {
             self.close_find(window, cx);
         } else if self.has_selection() {
             self.clear_selection(cx);
+        } else if window.is_fullscreen() {
+            window.toggle_fullscreen();
         }
     }
 

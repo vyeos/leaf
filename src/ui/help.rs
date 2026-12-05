@@ -1,5 +1,5 @@
 //! The keyboard shortcuts panel ("?"), docked to the right over the content
-//! area, like Still's. A click outside it, Esc, "?" or F1 closes it.
+//! area, like Still's. A click outside it, Esc or "?" closes it.
 
 use gpui::{prelude::*, *};
 

@@ -100,7 +100,8 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
   zoom mode, Ctrl + wheel, and the menus.
 - A password-protected PDF (wrong password, then the right one) and a
   damaged file.
-- The keyboard: `?`, the arrows, Space, Home / End, Ctrl G, Esc, and typing
+- The keyboard: `?`, the arrows, Space, Home / End, Ctrl G, Ctrl = / Ctrl -,
+  Ctrl 0 / 1 / 2, F / F11, Esc (also leaving full screen), and typing
   in the find and page boxes.
 - Tabs: open several files (opening one already open switches to it),
   Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,

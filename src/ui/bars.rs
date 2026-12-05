@@ -62,7 +62,7 @@ impl PdfViewer {
                     .child(self.render_more_menu(has_doc, cx))
                     .child(
                         icon_button("fullscreen", if window.is_fullscreen() { "fullscreen-exit" } else { "fullscreen" }, false, true)
-                            .tooltip(tip("Full screen", Some(&keys("F11"))))
+                            .tooltip(tip(if window.is_fullscreen() { "Exit full screen" } else { "Full screen" }, Some("F")))
                             .on_click(|_, window, _| window.toggle_fullscreen()),
                     ),
             )
@@ -188,9 +188,9 @@ impl PdfViewer {
             }))
         };
         let mut panel = menu::panel("zoom-menu-panel")
-            .child(item("z-fit-width", "Fit width", ZoomMode::FitWidth, "Ctrl 1", cx))
-            .child(item("z-fit-page", "Fit page", ZoomMode::FitPage, "Ctrl 2", cx))
-            .child(item("z-actual", "Actual size", ZoomMode::Custom(1.0), "Ctrl 0", cx))
+            .child(item("z-fit-width", "Fit width", ZoomMode::FitWidth, "Ctrl 2", cx))
+            .child(item("z-fit-page", "Fit page", ZoomMode::FitPage, "Ctrl 0", cx))
+            .child(item("z-actual", "Actual size", ZoomMode::Custom(1.0), "Ctrl 1", cx))
             .child(menu::separator());
         for (i, preset) in ZOOM_PRESETS.into_iter().enumerate() {
             let checked = matches!(mode, ZoomMode::Custom(_)) && (zoom - preset).abs() < 0.005;

@@ -16,16 +16,17 @@ Runs on Windows, macOS and Linux.
 | Open | Native file picker, drag and drop, `leaf file.pdf`, recent files when nothing is open |
 | Tabs | Each file opens in a tab (Ctrl Tab to switch, Ctrl W to close). Drag a tab to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
 | Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
-| Zoom | Fit width, fit page, actual size, presets, Ctrl + wheel at the pointer |
+| Zoom | Ctrl = / Ctrl - to zoom, fit page (Ctrl 0), actual size (Ctrl 1), fit width (Ctrl 2), presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
-| Reading | Continuous, single-page and two-page views; light, dark and sepia page tones |
-| Shortcuts | Press ? (or F1) in the app for the full list |
+| Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
+| Shortcuts | Press ? in the app for the full list |
 | Themes | Charcoal, Midnight, Graphite or the light Paper, in any accent, for all three apps or just this one (`Ctrl ,`). A saved theme shows up in Still, Reel and Leaf; export it as a `.theme` file to share, or import one you're sent |
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
-On macOS, Ctrl is Cmd throughout. Full screen is Ctrl Cmd F, first/last page
-is Cmd Up / Cmd Down, and Cmd Q quits.
+On macOS, Ctrl is Cmd throughout. First/last page
+is Cmd Up / Cmd Down, and Cmd Q quits. Full screen, zoom and the shortcuts
+panel use the same keys in Still, Reel and Leaf.
 
 | Find, outline and dark pages | Welcome page |
 | --- | --- |
