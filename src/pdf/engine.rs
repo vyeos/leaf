@@ -5,8 +5,10 @@
 
 use pdfium_render::prelude::*;
 use std::{
+    mem::ManuallyDrop,
+    ops::Deref,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
 static PDFIUM: OnceLock<Result<&'static Pdfium, String>> = OnceLock::new();
@@ -97,7 +99,32 @@ impl OpenError {
     }
 }
 
-pub fn open_document(path: &Path, password: Option<&str>) -> Result<PdfDocument<'static>, OpenError> {
+/// An open document, shared by the UI thread and the render worker so PDFium
+/// parses each file once. Use it like a [`PdfDocument`] (it derefs to one),
+/// holding [`PDFIUM_MUTEX`] as for any PDFium call.
+///
+/// Closing the document locks [`PDFIUM_MUTEX`] itself, so whichever thread
+/// lets go last closes it safely. Never drop the last handle while holding
+/// the lock: it isn't reentrant.
+pub struct DocHandle(ManuallyDrop<PdfDocument<'static>>);
+
+impl Deref for DocHandle {
+    type Target = PdfDocument<'static>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for DocHandle {
+    fn drop(&mut self) {
+        let _guard = PDFIUM_MUTEX.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: dropped once, here, and never used again.
+        unsafe { ManuallyDrop::drop(&mut self.0) };
+    }
+}
+
+pub fn open_document(path: &Path, password: Option<&str>) -> Result<Arc<DocHandle>, OpenError> {
     if !path.exists() {
         return Err(OpenError::NotFound);
     }
@@ -105,6 +132,7 @@ pub fn open_document(path: &Path, password: Option<&str>) -> Result<PdfDocument<
     let _guard = PDFIUM_MUTEX.lock().unwrap();
     pdfium
         .load_pdf_from_file(path, password)
+        .map(|doc| Arc::new(DocHandle(ManuallyDrop::new(doc))))
         .map_err(|err| match err {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
                 if password.is_some() {

@@ -105,14 +105,13 @@ impl TabState {
         self.page_chars_cache = HashMap::new();
     }
 
-    /// Lets go of a closed tab: its images, and its document (under the
-    /// PDFium lock, as closing a document calls into PDFium).
+    /// Lets go of a closed tab: its images, and its document (closed under
+    /// the PDFium lock by [`crate::pdf::engine::DocHandle`] once the render
+    /// worker lets go of it too).
     fn discard(self, cx: &mut App) {
         for img in self.page_cache.into_values().chain(self.thumb_cache.into_values()) {
             cx.drop_image(img, None);
         }
-        let _guard = crate::pdf::engine::PDFIUM_MUTEX.lock().unwrap();
-        drop(self.doc);
     }
 }
 
@@ -170,8 +169,9 @@ impl PdfViewer {
         }
 
         self.render_generation += 1;
-        if let Some(doc) = &self.doc {
-            self.worker.set_document(self.render_generation, doc.path.clone(), doc.password.clone(), self.tone);
+        match &self.doc {
+            Some(doc) => self.worker.set_document(self.render_generation, doc.handle.clone(), self.tone),
+            None => self.worker.clear_document(self.render_generation),
         }
         self.selection = None;
         self.is_selecting = false;

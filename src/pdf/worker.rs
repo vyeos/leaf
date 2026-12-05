@@ -6,14 +6,13 @@
 //! [`RenderWorker::drain_completed`]. Stale requests are simply replaced.
 
 use super::{
-    engine::{PDFIUM_MUTEX, get_pdfium},
+    engine::{DocHandle, PDFIUM_MUTEX},
     render::{PageTone, render_page_image},
 };
 use gpui::RenderImage;
 use pdfium_render::prelude::PdfDocument;
 use std::{
     future::Future,
-    path::PathBuf,
     pin::Pin,
     sync::{
         Arc, Condvar, Mutex,
@@ -93,8 +92,7 @@ pub type ThumbRequest = (usize, i32);
 struct WorkerState {
     generation: u64,
     active_zoom_bucket: u32,
-    pdf_path: Option<PathBuf>,
-    password: Option<String>,
+    doc: Option<Arc<DocHandle>>,
     tone: PageTone,
     wanted_pages: Vec<PageRequest>,
     wanted_thumbs: Vec<ThumbRequest>,
@@ -112,8 +110,7 @@ impl RenderWorker {
             Mutex::new(WorkerState {
                 generation: 0,
                 active_zoom_bucket: 100,
-                pdf_path: None,
-                password: None,
+                doc: None,
                 tone: PageTone::Light,
                 wanted_pages: Vec::new(),
                 wanted_thumbs: Vec::new(),
@@ -134,25 +131,35 @@ impl RenderWorker {
 
     /// Points the worker at a document. `generation` must change whenever
     /// previously rendered images become stale (a new file or a new tone);
-    /// results from older generations are dropped.
-    pub fn set_document(
-        &self,
-        generation: u64,
-        path: PathBuf,
-        password: Option<String>,
-        tone: PageTone,
-    ) {
+    /// results from older generations are dropped. The worker renders from
+    /// the same handle the UI holds, so the file is parsed once.
+    pub fn set_document(&self, generation: u64, doc: Arc<DocHandle>, tone: PageTone) {
         let (lock, cvar) = &*self.shared;
         let mut state = lock.lock().unwrap();
         state.generation = generation;
         state.active_zoom_bucket = 100;
-        state.pdf_path = Some(path);
-        state.password = password;
+        let previous = state.doc.replace(doc);
         state.tone = tone;
         state.wanted_pages.clear();
         state.wanted_thumbs.clear();
         state.completed.clear();
         cvar.notify_one();
+        drop(state);
+        // Closing a document takes the PDFium lock: do it outside the state lock.
+        drop(previous);
+    }
+
+    /// Lets go of the document when no tab shows one, so it can close.
+    pub fn clear_document(&self, generation: u64) {
+        let (lock, _) = &*self.shared;
+        let mut state = lock.lock().unwrap();
+        state.generation = generation;
+        let previous = state.doc.take();
+        state.wanted_pages.clear();
+        state.wanted_thumbs.clear();
+        state.completed.clear();
+        drop(state);
+        drop(previous);
     }
 
     /// Replaces the queue with what the UI currently needs, nearest first.
@@ -189,13 +196,10 @@ enum Job {
 }
 
 fn worker_loop(shared: Arc<(Mutex<WorkerState>, Condvar)>, signal: Arc<WakeSignal>) {
-    // The worker keeps its own handle to the document so it never contends
-    // with the UI thread's handle for anything but the PDFium mutex.
-    let mut cached_key: Option<(PathBuf, Option<String>)> = None;
-    let mut cached_doc: Option<PdfDocument<'static>> = None;
-
     loop {
-        let (generation, path, password, tone, job) = {
+        // `doc` is declared before the PDFium guard below, so if this is the
+        // last handle it is closed after the guard is released.
+        let (generation, doc, tone, job) = {
             let (lock, cvar) = &*shared;
             let mut state = lock.lock().unwrap();
             let job = loop {
@@ -207,37 +211,16 @@ fn worker_loop(shared: Arc<(Mutex<WorkerState>, Condvar)>, signal: Arc<WakeSigna
                 }
                 state = cvar.wait(state).unwrap();
             };
-            (
-                state.generation,
-                state.pdf_path.clone(),
-                state.password.clone(),
-                state.tone,
-                job,
-            )
+            (state.generation, state.doc.clone(), state.tone, job)
         };
 
-        let Some(path) = path else {
+        let Some(doc) = doc else {
             continue;
         };
 
         let result = {
             let _pdfium_guard = PDFIUM_MUTEX.lock().unwrap();
-
-            let key = (path.clone(), password.clone());
-            if cached_key.as_ref() != Some(&key) {
-                cached_doc = None;
-                cached_key = None;
-                if let Ok(pdfium) = get_pdfium() {
-                    if let Ok(doc) = pdfium.load_pdf_from_file(&path, password.as_deref()) {
-                        cached_doc = Some(doc);
-                        cached_key = Some(key);
-                    }
-                }
-            }
-
-            let Some(doc) = cached_doc.as_ref() else {
-                continue;
-            };
+            let doc: &PdfDocument = &doc;
 
             match job {
                 Job::Page((page_index, zoom_bucket, width)) => {

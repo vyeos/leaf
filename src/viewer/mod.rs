@@ -32,7 +32,7 @@ use crate::{
     ui::{input::TextInput, scrollbar::ScrollDrag},
 };
 use gpui::*;
-use pdfium_render::prelude::PdfDocument;
+use crate::pdf::engine::DocHandle;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 pub use layout::Layout;
@@ -118,7 +118,8 @@ pub struct OpenDocument {
     /// File size in bytes, as of opening.
     pub bytes: u64,
     pub password: Option<String>,
-    pub handle: PdfDocument<'static>,
+    /// Shared with the render worker; see [`DocHandle`].
+    pub handle: Arc<DocHandle>,
     pub page_sizes: Vec<PageSize>,
     /// Largest page width/height in points, used by the fit modes.
     pub max_width_pts: f32,

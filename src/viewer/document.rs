@@ -115,7 +115,7 @@ impl PdfViewer {
             path: path.clone(),
             bytes,
             password: password.clone(),
-            handle,
+            handle: handle.clone(),
             page_sizes,
             max_width_pts,
             max_height_pts,
@@ -125,7 +125,7 @@ impl PdfViewer {
         self.open_error = None;
         self.render_generation += 1;
         self.worker
-            .set_document(self.render_generation, path.clone(), password, self.tone);
+            .set_document(self.render_generation, handle, self.tone);
         self.page_chars_cache.clear();
         self.selection = None;
         self.is_selecting = false;
@@ -211,8 +211,7 @@ impl PdfViewer {
             self.render_generation += 1;
             self.worker.set_document(
                 self.render_generation,
-                doc.path.clone(),
-                doc.password.clone(),
+                doc.handle.clone(),
                 tone,
             );
             self.clear_image_caches(cx);
