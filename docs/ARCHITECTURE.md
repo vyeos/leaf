@@ -56,7 +56,7 @@ src/
   ui/             drawing, one file per window region
     mod.rs          `impl Render`, per-frame bookkeeping
     titlebar.rs     the title bar and caption buttons
-    tabs.rs         the tab row in the title bar and the dragged tab
+    tabs.rs         the tab row (always shown), live reordering while dragging, the dragged tab
     bars.rs         the control bar and its menus
     sidebar.rs      thumbnails and the outline
     document_view.rs the pages, their highlights and scroll bars
@@ -175,6 +175,8 @@ The house rules, as Leaf keeps them:
 | Timers and debouncing | `cx.background_executor().timer(...)` in a task stored on the view |
 | "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
 | A tab dragged to another window | The source window keeps the mouse while the button is down; its root's `on_mouse_up_out` finds the Leaf window under the pointer (or opens one) and reopens the file there |
+| Reordering tabs while dragging | Each tab's `on_drag_move` moves the dragged tab into its place once the pointer passes its middle |
+| One Leaf at a time | `instance.rs`: a lock file in the settings folder; a later launch sends its paths to the first Leaf over localhost and exits |
 
 ## Shared code: `src/family`
 
@@ -210,8 +212,12 @@ itself in as `family::AppInfo` (`main.rs`).
 - `platform.rs`: the app id `leaf` (it must match the Linux `.desktop`
   file), the macOS menu with Quit, the Dock icon from `build.rs`'s PNG for a
   bare binary, and `file_url_to_path` for "Open with" events.
+- `instance.rs`: the one running Leaf. The first takes `instance.lock` and
+  listens on a localhost port named in `instance.txt` (with a token); a later
+  launch forwards its files there and exits, so double-clicking PDFs adds tabs
+  instead of windows.
 - `main.rs`: open the files passed as arguments, one tab each, in the first
-  window; queue macOS `on_open_urls` events until a window exists, then open
+  window; queue macOS `on_open_urls` events and forwarded launches until a window exists, then open
   them as a tab in the frontmost Leaf window (a new window if none is open);
   quit when the last window closes. `open_window` is also what Ctrl N and a
   tab dragged out of the window use.

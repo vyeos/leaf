@@ -15,6 +15,7 @@
 
 mod assets;
 mod family;
+mod instance;
 mod pdf;
 mod platform;
 mod settings;
@@ -27,6 +28,8 @@ use gpui::{
     WindowHandle, WindowOptions, point, px, size,
 };
 
+use std::path::PathBuf;
+
 use crate::assets::Assets;
 use crate::viewer::PdfViewer;
 
@@ -35,14 +38,38 @@ pub static APP: family::AppInfo =
     family::AppInfo { name: "Leaf", slug: "leaf", repo: "vyeos/leaf", accent: theme::ACCENT };
 
 fn main() {
+    // The files given on the command line (`leaf a.pdf b.pdf`, or a desktop
+    // "Open with"), absolute, as the running Leaf may have another folder.
+    let from_args: Vec<PathBuf> =
+        std::env::args_os().skip(1).map(|arg| std::path::absolute(&arg).unwrap_or_else(|_| arg.into())).collect();
+
+    // If Leaf already runs, it opens them, as tabs in its front window.
+    let (open_tx, open_rx) = flume::unbounded::<instance::Request>();
+    match instance::claim(&from_args) {
+        instance::Instance::Forwarded => return,
+        instance::Instance::Primary(requests) => {
+            let open_tx = open_tx.clone();
+            std::thread::spawn(move || {
+                for request in requests.iter() {
+                    if open_tx.send(request).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        instance::Instance::Alone => {}
+    }
+
     let app = Application::new().with_assets(Assets);
 
     // On macOS, "Open with Leaf" and double-clicking a PDF arrive as an
     // event rather than as a command-line argument. Queue the files until the
     // window is there to open them.
-    let (open_tx, open_rx) = flume::unbounded::<Vec<String>>();
     app.on_open_urls(move |urls| {
-        let _ = open_tx.send(urls);
+        let paths: Vec<PathBuf> = urls.iter().filter_map(|url| platform::file_url_to_path(url)).collect();
+        if !paths.is_empty() {
+            let _ = open_tx.send(paths);
+        }
     });
 
     app.run(move |cx: &mut App| {
@@ -63,11 +90,8 @@ fn main() {
         })
         .detach();
 
-        // Open the files given on the command line (`leaf a.pdf b.pdf`, or a
-        // desktop "Open with"), one tab each.
-        let mut from_args = std::env::args_os()
-            .skip(1)
-            .map(|arg| std::path::absolute(&arg).unwrap_or_else(|_| arg.into()));
+        // The command line's files, one tab each.
+        let mut from_args = from_args.into_iter();
         let Some(window) = open_window(None, from_args.next().map(|path| (path, None)), cx) else {
             eprintln!("leaf: failed to open the main window");
             cx.quit();
@@ -77,26 +101,32 @@ fn main() {
             _ = window.update(cx, |viewer, window, cx| viewer.open_path(path, None, window, cx));
         }
 
+        // Files from a later launch or the system: tabs in the frontmost Leaf
+        // window. A launch with no files, or no window to take them, gets a
+        // new window.
         cx.spawn(async move |cx| {
-            while let Ok(urls) = open_rx.recv_async().await {
-                let Some(path) = urls.iter().find_map(|url| platform::file_url_to_path(url)) else {
-                    continue;
-                };
-                // Into the frontmost Leaf window, as a tab; a new window if none is open.
+            while let Ok(paths) = open_rx.recv_async().await {
                 _ = cx.update(|cx| {
                     let front = cx
                         .window_stack()
                         .unwrap_or_else(|| cx.windows())
                         .into_iter()
                         .find_map(|w| w.downcast::<PdfViewer>());
-                    match front {
-                        Some(window) => {
-                            _ = window.update(cx, |viewer, window, cx| viewer.open_path(path, None, window, cx));
+                    let mut paths = paths.into_iter();
+                    let window = match front {
+                        Some(window) if paths.len() > 0 => window,
+                        _ => match open_window(None, paths.next().map(|path| (path, None)), cx) {
+                            Some(window) => window,
+                            None => return,
+                        },
+                    };
+                    _ = window.update(cx, |viewer, window, cx| {
+                        for path in paths {
+                            viewer.open_path(path, None, window, cx);
                         }
-                        None => {
-                            open_window(None, Some((path, None)), cx);
-                        }
-                    }
+                        window.activate_window();
+                    });
+                    cx.activate(true);
                 });
             }
         })

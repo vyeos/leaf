@@ -107,8 +107,8 @@ impl Render for PdfViewer {
                 cx.listener(|this, _, _, cx| {
                     this.end_selection();
                     this.finish_sidebar_resize(cx);
-                    this.dragging_tab = None;
-                    if this.scroll_drag.take().is_some() {
+                    let was_dragging_tab = this.dragging_tab.take().is_some();
+                    if this.scroll_drag.take().is_some() || was_dragging_tab {
                         cx.notify();
                     }
                 }),

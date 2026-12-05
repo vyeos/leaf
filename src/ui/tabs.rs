@@ -1,6 +1,6 @@
-//! The tabs in the title bar. One document shows as its name, as before; two
-//! or more show as a row of tabs. Either way a tab can be dragged: along the
-//! row to reorder, or out of the window to move it (see `viewer::tabs`).
+//! The tabs in the title bar, always shown, as in a browser. A tab drags
+//! along the row to reorder (the others slide aside as it passes), or out of
+//! the window into another Leaf window or a new one (see `viewer::tabs`).
 
 use gpui::{prelude::*, *};
 
@@ -48,12 +48,15 @@ impl PdfViewer {
         let viewer = cx.entity().downgrade();
         element.on_drag(drag, move |drag: &DraggedTab, _, _, cx: &mut App| {
             let id = drag.tab_id;
-            _ = viewer.update(cx, |viewer, _| viewer.dragging_tab = Some(id));
+            _ = viewer.update(cx, |viewer, cx| {
+                viewer.dragging_tab = Some(id);
+                cx.notify();
+            });
             cx.new(|_| drag.clone())
         })
     }
 
-    /// The row of tabs, for two or more.
+    /// The row of tabs, and a button to open another.
     pub(crate) fn render_tab_strip(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs: Vec<_> = (0..self.tabs.len()).map(|i| self.render_tab(i, window, cx)).collect();
         div()
@@ -65,11 +68,29 @@ impl PdfViewer {
             .flex_1()
             .overflow_x_hidden()
             .children(tabs)
+            .child(
+                div()
+                    .id("tab-new")
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(24.))
+                    .rounded(px(3.))
+                    .occlude()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::hover()))
+                    .tooltip(tip("Open a PDF in a new tab", Some(&keys("Ctrl T"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx)))
+                    .child(svg().path("icons/plus.svg").size(px(14.)).text_color(theme::text_muted())),
+            )
             // Let go past the last tab: move it to the end.
             .on_drop(cx.listener(move |this, drag: &DraggedTab, window, cx| {
+                this.dragging_tab = None;
                 if drag.window == window.window_handle() {
                     this.reorder_tab(drag.tab_id, usize::MAX, cx);
                 }
+                cx.notify();
             }))
     }
 
@@ -119,6 +140,8 @@ impl PdfViewer {
             .border_1()
             .occlude()
             .cursor_pointer()
+            // The dragged tab leaves a faint copy where it will land.
+            .when(self.dragging_tab == Some(id), |d| d.opacity(0.35))
             .map(|d| {
                 if active {
                     d.bg(theme::stage()).border_color(theme::border()).text_color(theme::text())
@@ -144,15 +167,34 @@ impl PdfViewer {
                     }
                 }),
             )
-            // Let go on a tab: take its place.
-            .drag_over::<DraggedTab>(|s, _, _, _| s.bg(theme::accent_subtle()))
-            .on_drop(cx.listener(move |this, drag: &DraggedTab, window, cx| {
-                cx.stop_propagation();
-                if drag.window == window.window_handle()
-                    && let Some(target) = this.tab_index_by_id(id)
-                {
-                    this.reorder_tab(drag.tab_id, target, cx);
+            // A tab dragged along the row takes this one's place as soon as
+            // the pointer passes its middle, so the row slides as it goes.
+            .on_drag_move(cx.listener(move |this, event: &DragMoveEvent<DraggedTab>, window, cx| {
+                let drag = event.drag(cx);
+                if drag.window != window.window_handle() || drag.tab_id == id {
+                    return;
                 }
+                let pointer = event.event.position;
+                let bounds = event.bounds;
+                if !bounds.contains(&pointer) {
+                    return;
+                }
+                let (Some(from), Some(target)) = (this.tab_index_by_id(drag.tab_id), this.tab_index_by_id(id)) else {
+                    return;
+                };
+                // Past the middle in the direction of travel, so swapping
+                // with a wider or narrower tab doesn't swap straight back.
+                let mid = bounds.origin.x + bounds.size.width / 2.;
+                if (target > from && pointer.x > mid) || (target < from && pointer.x < mid) {
+                    let tab_id = drag.tab_id;
+                    this.reorder_tab(tab_id, target, cx);
+                }
+            }))
+            // Let go on a tab: stop there (it's already in place).
+            .on_drop(cx.listener(move |this, _: &DraggedTab, _, cx| {
+                cx.stop_propagation();
+                this.dragging_tab = None;
+                cx.notify();
             }));
         self.tab_draggable(tab, index, window, cx)
     }

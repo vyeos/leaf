@@ -22,6 +22,7 @@ actions!(
     viewer,
     [
         Open,
+        NewTab,
         NewWindow,
         CloseTab,
         NextTab,
@@ -55,6 +56,7 @@ pub fn bind_keys(cx: &mut App) {
     let reader = Some("Reader");
     cx.bind_keys([
         KeyBinding::new("secondary-o", Open, viewer),
+        KeyBinding::new("secondary-t", NewTab, viewer),
         KeyBinding::new("secondary-n", NewWindow, viewer),
         KeyBinding::new("secondary-w", CloseTab, viewer),
         KeyBinding::new("ctrl-tab", NextTab, viewer),
@@ -119,6 +121,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Tabs",
         &[
             ("Ctrl Tab / Ctrl Shift Tab", "Next / previous tab"),
+            ("Ctrl T", "Open a PDF in a new tab"),
             ("Ctrl W", "Close the tab"),
             ("Ctrl N", "New window"),
             ("Drag a tab", "Reorder, or move to a window"),
@@ -184,6 +187,8 @@ impl PdfViewer {
     /// Hooks every action up to the element carrying the root key context.
     pub(crate) fn on_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            // The tab row's + button.
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
                 crate::open_window(None, None, cx);
             }))

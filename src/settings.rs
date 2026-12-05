@@ -77,7 +77,7 @@ impl Settings {
     /// - Windows: `%APPDATA%\Leaf`
     /// - macOS: `~/Library/Application Support/Leaf`
     /// - Linux and others: `$XDG_CONFIG_HOME/leaf`, or `~/.config/leaf`
-    fn config_dir() -> Option<PathBuf> {
+    pub fn config_dir() -> Option<PathBuf> {
         Self::config_dir_named("Leaf", "leaf")
     }
 
