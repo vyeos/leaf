@@ -8,6 +8,10 @@ use super::PdfViewer;
 use crate::pdf::{NormRect, PageChar, extract_page_chars, page_text};
 use gpui::*;
 
+/// Pages whose character boxes are kept for selecting text. A dense page has
+/// a few thousand characters at 40-odd bytes each.
+const MAX_CHAR_PAGES: usize = 8;
+
 #[derive(Clone, Copy, Debug)]
 pub struct TextSelection {
     pub page_index: usize,
@@ -34,6 +38,19 @@ impl PdfViewer {
 
     fn ensure_page_chars(&mut self, page_index: usize) -> Option<&Vec<PageChar>> {
         if !self.page_chars_cache.contains_key(&page_index) {
+            // Make room: drop the page farthest from this one, never the
+            // page holding the selection.
+            let selected = self.selection.map(|s| s.page_index);
+            while self.page_chars_cache.len() >= MAX_CHAR_PAGES {
+                let far = self
+                    .page_chars_cache
+                    .keys()
+                    .copied()
+                    .filter(|&k| Some(k) != selected)
+                    .max_by_key(|&k| k.abs_diff(page_index));
+                let Some(far) = far else { break };
+                self.page_chars_cache.remove(&far);
+            }
             let doc = self.doc.as_ref()?;
             if let Ok(chars) = extract_page_chars(&doc.handle, page_index) {
                 self.page_chars_cache.insert(page_index, chars);

@@ -101,6 +101,8 @@ impl TabState {
                 cx.drop_image(img, None);
             }
         }
+        // Character boxes come back on the first click or drag.
+        self.page_chars_cache = HashMap::new();
     }
 
     /// Lets go of a closed tab: its images, and its document (under the
