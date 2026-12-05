@@ -11,12 +11,18 @@ use super::{
 };
 use crate::pdf::RenderResult;
 use gpui::*;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 /// Render resolutions, as zoom factors. The smallest one at or above the
 /// current zoom is used.
 const ZOOM_BUCKETS: [f32; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0];
-const MAX_CACHED_PAGES: usize = 48;
+/// Bytes of rendered pages kept (BGRA, 4 bytes a pixel; GPUI holds each in
+/// memory as well as in the GPU atlas). That is about 25 Letter pages at 100%
+/// on a 150% display, or 4 at the 3000 px render cap.
+const PAGE_CACHE_BYTES: usize = 192 << 20;
+/// Pages this close to the current one, at the current zoom, are kept even
+/// past [`PAGE_CACHE_BYTES`]: they are on screen or next.
+const KEEP_NEAR: usize = 2;
 /// Thumbnails kept: those around the sidebar's scroll position and around the
 /// page being read. A Letter page 300 px wide is about 0.5 MB.
 const MAX_CACHED_THUMBS: usize = 80;
@@ -88,19 +94,27 @@ impl PdfViewer {
         }
     }
 
-    /// Keeps the cache bounded, dropping wrong-zoom and far-away pages first.
+    /// Keeps the cache within [`PAGE_CACHE_BYTES`]. A page at another zoom is
+    /// dropped as soon as the page is there at the current one (it was only a
+    /// stand-in); after that, wrong-zoom and far-away pages go first.
     fn evict_far_pages(&mut self, target_bucket: u32, cx: &mut Context<Self>) {
-        if self.page_cache.len() <= MAX_CACHED_PAGES {
-            return;
-        }
         let cur = self.current_page;
+        let sharp: HashSet<usize> = self
+            .page_cache
+            .keys()
+            .filter(|&&(_, b)| b == target_bucket)
+            .map(|&(idx, _)| idx)
+            .collect();
         let mut keys: Vec<(usize, u32)> = self.page_cache.keys().copied().collect();
-        keys.sort_by_key(|&(idx, b)| {
-            let wrong_zoom = if b == target_bucket { 0usize } else { 10_000 };
-            wrong_zoom + idx.abs_diff(cur)
-        });
-        for key in keys.into_iter().skip(MAX_CACHED_PAGES) {
-            if let Some(old) = self.page_cache.remove(&key) {
+        keys.sort_by_key(|&(idx, b)| (b != target_bucket, idx.abs_diff(cur)));
+        let mut total = 0usize;
+        for key @ (idx, bucket) in keys {
+            let bytes = self.page_cache[&key].as_bytes(0).map_or(0, <[u8]>::len);
+            let superseded = bucket != target_bucket && sharp.contains(&idx);
+            let near = bucket == target_bucket && idx.abs_diff(cur) <= KEEP_NEAR;
+            if !superseded && (near || total + bytes <= PAGE_CACHE_BYTES) {
+                total += bytes;
+            } else if let Some(old) = self.page_cache.remove(&key) {
                 cx.drop_image(old, None);
             }
         }
