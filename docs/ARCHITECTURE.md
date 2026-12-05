@@ -52,9 +52,11 @@ src/
     search.rs       the find bar's behaviour
     selection.rs    text selection and copying
     persistence.rs  saving remembered state, debounced
+    tabs.rs         tabs: switching (parking the others' state), closing, reordering, moving between windows
   ui/             drawing, one file per window region
     mod.rs          `impl Render`, per-frame bookkeeping
     titlebar.rs     the title bar and caption buttons
+    tabs.rs         the tab row in the title bar and the dragged tab
     bars.rs         the control bar and its menus
     sidebar.rs      thumbnails and the outline
     document_view.rs the pages, their highlights and scroll bars
@@ -68,7 +70,7 @@ src/
     scrollbar.rs    the scroll bars
   theme.rs        colors, fonts and sizes
   platform.rs     app id, macOS menu and Dock icon, file URLs to paths
-  settings.rs     remembered state: recent files, per-document page and zoom
+  settings.rs     remembered state: recent files, per-document page and zoom (one global for all windows)
   assets.rs       icons and fonts compiled into the binary
 docs/             DESIGN.md, ARCHITECTURE.md, RELEASE.md
 ```
@@ -172,6 +174,7 @@ The house rules, as Leaf keeps them:
 | Results back from the worker | The one-shot `WakeSignal`, awaited in `cx.spawn` |
 | Timers and debouncing | `cx.background_executor().timer(...)` in a task stored on the view |
 | "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
+| A tab dragged to another window | The source window keeps the mouse while the button is down; its root's `on_mouse_up_out` finds the Leaf window under the pointer (or opens one) and reopens the file there |
 
 ## Shared code: `src/family`
 

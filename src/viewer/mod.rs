@@ -11,6 +11,7 @@
 //! - [`selection`]: text selection and copying
 //! - [`keys`]: shortcuts and the page-number box
 //! - [`persistence`]: saving state between runs
+//! - [`tabs`]: several documents per window, and moving them between windows
 
 pub mod document;
 pub mod keys;
@@ -20,6 +21,7 @@ mod persistence;
 mod rendering;
 mod search;
 mod selection;
+pub mod tabs;
 pub mod zoom;
 
 use crate::{
@@ -34,6 +36,12 @@ use pdfium_render::prelude::PdfDocument;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 pub use layout::Layout;
+pub use tabs::{DraggedTab, Tab};
+
+/// The theme and updates panel, one for every window.
+struct SharedFamily(Entity<FamilySettings>);
+
+impl Global for SharedFamily {}
 pub use selection::TextSelection;
 pub use zoom::ZoomMode;
 
@@ -204,8 +212,13 @@ pub struct PdfViewer {
     pub(crate) osd_gen: usize,
     pub(crate) _osd_task: Option<Task<()>>,
 
+    // Tabs: the active tab's document is in the fields above (see `tabs`).
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active_tab: usize,
+    /// The tab being dragged, if any, to catch it let go outside the window.
+    pub(crate) dragging_tab: Option<u64>,
+
     // Persistence
-    pub(crate) settings: Settings,
     pub(crate) _save_task: Option<Task<()>>,
 
     pub(crate) _subscriptions: Vec<Subscription>,
@@ -213,14 +226,24 @@ pub struct PdfViewer {
 }
 
 impl PdfViewer {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// A new window's viewer, opening `initial` (a path and its password) if given.
+    pub fn new(initial: Option<(PathBuf, Option<String>)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
         let page_input = cx.new(|cx| TextInput::new("", window, cx));
         let search_input = cx.new(|cx| TextInput::new("Find in document", window, cx));
         let password_input = cx.new(|cx| TextInput::new("Password", window, cx).masked());
-        let family = cx.new(|cx| FamilySettings::new(&crate::APP, cx));
+        // One theme and update state for all windows, so a second window
+        // doesn't schedule its own update checks.
+        let family = match cx.try_global::<SharedFamily>() {
+            Some(shared) => shared.0.clone(),
+            None => {
+                let family = cx.new(|cx| FamilySettings::new(&crate::APP, cx));
+                cx.set_global(SharedFamily(family.clone()));
+                family
+            }
+        };
         let family_events = [
             cx.subscribe_in(&family, window, |this, _, _: &Closed, window, cx| {
                 if this.settings_open() {
@@ -247,7 +270,7 @@ impl PdfViewer {
             }
         });
 
-        let settings = Settings::load();
+        let settings = cx.global::<Settings>().clone();
         let sidebar_width = settings.sidebar_width.clamp(size::SIDEBAR_MIN_W, size::SIDEBAR_MAX_W);
 
         let mut viewer = Self {
@@ -298,20 +321,17 @@ impl PdfViewer {
             osd: None,
             osd_gen: 0,
             _osd_task: None,
-            settings,
+            tabs: vec![Tab::new()],
+            active_tab: 0,
+            dragging_tab: None,
             _save_task: None,
             _subscriptions: subscriptions,
             _render_task: render_task,
         };
 
-        // Open the file given on the command line (`leaf file.pdf`, or a
-        // desktop "Open with"); otherwise start on the welcome page, which
-        // lists recent files.
-        let from_args = std::env::args_os()
-            .nth(1)
-            .map(|arg| std::path::absolute(&arg).unwrap_or_else(|_| arg.into()));
-        if let Some(path) = from_args {
-            viewer.open_path(path, None, window, cx);
+        // Without a file, start on the welcome page, which lists recent files.
+        if let Some((path, password)) = initial {
+            viewer.open_path(path, password, window, cx);
         }
 
         viewer

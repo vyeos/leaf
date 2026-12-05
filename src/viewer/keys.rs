@@ -22,6 +22,10 @@ actions!(
     viewer,
     [
         Open,
+        NewWindow,
+        CloseTab,
+        NextTab,
+        PrevTab,
         Find,
         CopySelection,
         ZoomIn,
@@ -51,6 +55,12 @@ pub fn bind_keys(cx: &mut App) {
     let reader = Some("Reader");
     cx.bind_keys([
         KeyBinding::new("secondary-o", Open, viewer),
+        KeyBinding::new("secondary-n", NewWindow, viewer),
+        KeyBinding::new("secondary-w", CloseTab, viewer),
+        KeyBinding::new("ctrl-tab", NextTab, viewer),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, viewer),
+        KeyBinding::new("ctrl-pagedown", NextTab, viewer),
+        KeyBinding::new("ctrl-pageup", PrevTab, viewer),
         KeyBinding::new("secondary-f", Find, viewer),
         KeyBinding::new("secondary-c", CopySelection, viewer),
         KeyBinding::new("secondary-=", ZoomIn, viewer),
@@ -86,7 +96,13 @@ pub fn bind_keys(cx: &mut App) {
     ]);
     // Full screen on macOS is Ctrl Cmd F; F11 works everywhere.
     if cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, viewer)]);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, viewer),
+            KeyBinding::new("cmd-shift-]", NextTab, viewer),
+            KeyBinding::new("cmd-shift-[", PrevTab, viewer),
+            KeyBinding::new("cmd-}", NextTab, viewer),
+            KeyBinding::new("cmd-{", PrevTab, viewer),
+        ]);
     }
 }
 
@@ -101,6 +117,15 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Enter / Shift Enter", "Next / previous result"),
             ("Ctrl C", "Copy selected text"),
             ("Esc", "Close / clear selection"),
+        ],
+    ),
+    (
+        "Tabs",
+        &[
+            ("Ctrl Tab / Ctrl Shift Tab", "Next / previous tab"),
+            ("Ctrl W", "Close the tab"),
+            ("Ctrl N", "New window"),
+            ("Drag a tab", "Reorder, or move to a window"),
         ],
     ),
     (
@@ -137,6 +162,8 @@ pub fn keys(label: &str) -> String {
         return label.to_string();
     }
     label
+        // Cmd Tab is the system's app switcher.
+        .replace("Ctrl Tab / Ctrl Shift Tab", "Cmd Shift ] / Cmd Shift [")
         .replace("Ctrl wheel", "Cmd scroll")
         .replace("Home / End", "Cmd Up / Cmd Down")
         .replace("Ctrl ", "Cmd ")
@@ -161,6 +188,12 @@ impl PdfViewer {
     /// Hooks every action up to the element carrying the root key context.
     pub(crate) fn on_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
+                crate::open_window(None, None, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_active_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle_tab(-1, window, cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 if this.has_document() {
                     this.open_find(window, cx);

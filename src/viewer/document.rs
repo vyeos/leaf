@@ -1,12 +1,12 @@
 //! Opening documents (including password-protected ones), the reading tone,
 //! view mode, save-a-copy and document properties.
 
-use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode};
+use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode, tabs::Tab};
 use crate::{
     pdf::{
         OpenError, PageTone, collect_page_sizes, document_properties, load_outline, open_document,
     },
-    settings::SavedZoom,
+    settings::{SavedZoom, Settings},
 };
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
@@ -56,7 +56,10 @@ impl PdfViewer {
         .detach();
     }
 
-    /// Opens a file, asking for a password if needed. Errors become on-screen messages.
+    /// Opens a file, asking for a password if needed. Errors become on-screen
+    /// messages. A file already open in a tab of this window brings that tab
+    /// forward; otherwise the file opens in a new tab, or in this one if it
+    /// shows nothing yet.
     pub(crate) fn open_path(
         &mut self,
         path: PathBuf,
@@ -64,6 +67,11 @@ impl PdfViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(index) = self.tab_index_of(&path) {
+            self.overlay = None;
+            self.switch_tab(index, window, cx);
+            return;
+        }
         let handle = match open_document(&path, password.as_deref()) {
             Ok(handle) => handle,
             Err(err @ (OpenError::NeedsPassword | OpenError::WrongPassword)) => {
@@ -76,7 +84,7 @@ impl PdfViewer {
             }
             Err(err) => {
                 if matches!(err, OpenError::NotFound) {
-                    self.settings.recent.retain(|p| p != &path);
+                    cx.global_mut::<Settings>().recent.retain(|p| p != &path);
                     self.save_soon(cx);
                 }
                 self.report_open_error(&path, err.message(), cx);
@@ -95,8 +103,12 @@ impl PdfViewer {
         let max_height_pts = page_sizes.iter().map(|s| s.height_pts).fold(1.0, f32::max);
         let landscape = page_sizes[0].width_pts > page_sizes[0].height_pts;
 
-        // Save where we were in the previous document before switching.
-        self.remember_doc_state();
+        // Keep the document on screen in its tab and open this one beside it.
+        if self.has_document() {
+            self.park_active_tab(cx);
+            self.tabs.insert(self.active_tab + 1, Tab::new());
+            self.active_tab += 1;
+        }
 
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         self.doc = Some(OpenDocument {
@@ -114,7 +126,6 @@ impl PdfViewer {
         self.render_generation += 1;
         self.worker
             .set_document(self.render_generation, path.clone(), password, self.tone);
-        self.clear_image_caches(cx);
         self.page_chars_cache.clear();
         self.selection = None;
         self.is_selecting = false;
@@ -124,7 +135,7 @@ impl PdfViewer {
 
         // Restore page and zoom, or pick a sensible default: slides fit the
         // whole page, portrait documents fit the width.
-        let saved = self.settings.docs.get(&path).copied();
+        let saved = cx.global::<Settings>().docs.get(&path).copied();
         self.current_page = saved.map_or(0, |s| s.page).min(self.page_count() - 1);
         self.zoom_mode = match saved.map(|s| s.zoom) {
             Some(SavedZoom::FitWidth) => ZoomMode::FitWidth,
@@ -146,7 +157,7 @@ impl PdfViewer {
 
         let name = self.doc.as_ref().map(|d| d.file_name()).unwrap_or_default();
         window.set_window_title(&format!("{name} — Leaf"));
-        self.settings.remember_recent(&path);
+        cx.global_mut::<Settings>().remember_recent(&path);
         self.sync_page_input(window, cx);
         self.save_soon(cx);
         self.focus_handle.focus(window);
@@ -206,7 +217,7 @@ impl PdfViewer {
             );
             self.clear_image_caches(cx);
         }
-        self.settings.tone = tone.key().into();
+        cx.global_mut::<Settings>().tone = tone.key().into();
         self.save_soon(cx);
         cx.notify();
     }
@@ -221,7 +232,7 @@ impl PdfViewer {
             return;
         }
         self.view_mode = mode;
-        self.settings.view_mode = mode.key().into();
+        cx.global_mut::<Settings>().view_mode = mode.key().into();
         self.pending_jump = Some(self.current_page);
         self.sync_page_input(window, cx);
         self.save_soon(cx);

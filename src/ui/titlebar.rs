@@ -1,5 +1,6 @@
-//! The title bar: brand mark, file name and details, Open and the shortcuts
-//! list, and the window controls where the system doesn't draw them.
+//! The title bar: brand mark, file name and details (or the tabs, see
+//! [`super::tabs`]), Open and the shortcuts list, and the window controls
+//! where the system doesn't draw them.
 
 use gpui::{prelude::*, *};
 
@@ -80,8 +81,14 @@ impl PdfViewer {
                     .min_w_0()
                     .flex_1()
                     .child(brand_mark())
-                    .child(self.render_name())
-                    .when_some(self.details(), |d, details| d.child(render_details(details))),
+                    .map(|d| {
+                        if self.tabs.len() > 1 {
+                            d.child(self.render_tab_strip(window, cx))
+                        } else {
+                            d.child(self.render_name(window, cx))
+                                .when_some(self.details(), |d, details| d.child(render_details(details)))
+                        }
+                    }),
             )
             .child(
                 div()
@@ -128,19 +135,21 @@ impl PdfViewer {
             })
     }
 
-    fn render_name(&self) -> impl IntoElement {
+    /// The lone tab: its file name, which drags like a tab.
+    fn render_name(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (name, path) = match &self.doc {
             Some(doc) => (SharedString::from(doc.file_name()), Some(doc.path.display().to_string())),
             None => (SharedString::from("No document open"), None),
         };
-        div()
+        let name = div()
             .id("file-name")
             .min_w_0()
             .truncate()
             .text_color(if path.is_some() { theme::text() } else { theme::text_faint() })
             .child(name)
             // The full path, for telling apart files with the same name.
-            .when_some(path, |d, path| d.occlude().tooltip(path_tip(path)))
+            .when_some(path, |d, path| d.occlude().tooltip(path_tip(path)));
+        self.tab_draggable(name, self.active_tab, window, cx)
     }
 
     /// "214 pages  ·  2.4 MB  ·  Locked"

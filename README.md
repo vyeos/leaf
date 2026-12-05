@@ -14,6 +14,7 @@ Runs on Windows, macOS and Linux.
 | Feature | Details |
 | --- | --- |
 | Open | Native file picker, drag and drop, `leaf file.pdf`, recent files when nothing is open |
+| Tabs | Each file opens in a tab (Ctrl Tab to switch, Ctrl W to close). Drag a tab to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
 | Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
 | Zoom | Fit width, fit page, actual size, presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |

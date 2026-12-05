@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui::{prelude::*, *};
 
 use super::widgets::{ghost_button, label, mono_beside_text, path_tip, primary_button};
+use crate::settings::Settings;
 use crate::theme::{self, MONO_FONT, UI_FONT};
 use crate::viewer::PdfViewer;
 use crate::viewer::keys::keys;
@@ -56,7 +57,7 @@ impl PdfViewer {
         // each side; keep a pixel spare for rounding.
         let row_text_w = (column_w - 9.).max(0.);
 
-        let paths: Vec<PathBuf> = self.settings.recent.iter().filter(|p| p.exists()).take(RECENT_SHOWN).cloned().collect();
+        let paths: Vec<PathBuf> = cx.global::<Settings>().recent.iter().filter(|p| p.exists()).take(RECENT_SHOWN).cloned().collect();
         let mut recent = Vec::with_capacity(paths.len());
         for (i, path) in paths.into_iter().enumerate() {
             recent.push(recent_row(i, path, row_text_w, window, cx));

@@ -45,6 +45,7 @@ pub struct DocState {
     pub zoom: SavedZoom,
 }
 
+/// One copy for the whole app (a GPUI global), shared by every window.
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub recent: Vec<PathBuf>,
@@ -67,6 +68,8 @@ impl Default for Settings {
         }
     }
 }
+
+impl gpui::Global for Settings {}
 
 impl Settings {
     /// The per-user settings folder for this system:

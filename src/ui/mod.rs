@@ -25,8 +25,11 @@ mod overlays;
 pub mod scrollbar;
 mod sidebar;
 mod stage;
+mod tabs;
 mod titlebar;
 pub mod widgets;
+
+pub use tabs::tab_drag_preview;
 
 use crate::theme::{self, UI_FONT, size};
 use crate::viewer::{PdfViewer, SidebarTab, ViewMode};
@@ -104,8 +107,28 @@ impl Render for PdfViewer {
                 cx.listener(|this, _, _, cx| {
                     this.end_selection();
                     this.finish_sidebar_resize(cx);
+                    this.dragging_tab = None;
                     if this.scroll_drag.take().is_some() {
                         cx.notify();
+                    }
+                }),
+            )
+            // A tab let go outside the window moves to the window under the
+            // pointer, or a new one. The OS keeps sending the mouse to this
+            // window while the button is down, so the release lands here.
+            // This also fires over occluding children inside the window, so
+            // check the pointer really left.
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    let Some(tab_id) = this.dragging_tab.take() else {
+                        return;
+                    };
+                    let size = window.viewport_size();
+                    let p = event.position;
+                    let inside = p.x >= px(0.) && p.y >= px(0.) && p.x < size.width && p.y < size.height;
+                    if !inside {
+                        this.drop_tab_outside(tab_id, p, window, cx);
                     }
                 }),
             )
