@@ -3,7 +3,9 @@
 //!
 //! The viewer's own fields always hold the active tab's document. The other
 //! tabs keep theirs parked in a [`TabState`]; switching swaps the two, so a tab
-//! comes back with its scroll position and rendered pages as it left them.
+//! comes back with its scroll position as it left it. A parked tab keeps only
+//! the rendered page it was on and the thumbnails near it, so tabs in the
+//! background cost little memory.
 //!
 //! A window always has at least one tab. Only a lone tab can be empty (the
 //! welcome page): opening a file there fills it, and closing the last document
@@ -26,6 +28,9 @@ use std::{
 };
 
 static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Thumbnails either side of its page that a tab in the background keeps.
+const PARKED_THUMBS: usize = 6;
 
 pub struct Tab {
     /// Stable across reordering; names the tab's elements and drags.
@@ -73,6 +78,28 @@ impl TabState {
             thumb_cache: HashMap::new(),
             page_chars_cache: HashMap::new(),
             tone,
+        }
+    }
+
+    /// Lets go of what a tab in the background doesn't need: every rendered
+    /// page but the one it was left on (and the next, which two-page and
+    /// continuous views show beside it), and thumbnails beyond a few either
+    /// side. Coming back shows that page at once; the rest render again, with
+    /// the thumbnail standing in meanwhile.
+    fn trim_for_background(&mut self, cx: &mut App) {
+        let cur = self.current_page;
+        let keep_page = |idx: usize| idx == cur || idx == cur + 1;
+        let pages: Vec<_> = self.page_cache.keys().copied().filter(|&(idx, _)| !keep_page(idx)).collect();
+        for key in pages {
+            if let Some(img) = self.page_cache.remove(&key) {
+                cx.drop_image(img, None);
+            }
+        }
+        let thumbs: Vec<_> = self.thumb_cache.keys().copied().filter(|i| i.abs_diff(cur) > PARKED_THUMBS).collect();
+        for key in thumbs {
+            if let Some(img) = self.thumb_cache.remove(&key) {
+                cx.drop_image(img, None);
+            }
         }
     }
 
@@ -124,6 +151,7 @@ impl PdfViewer {
         self.remember_doc_state(cx);
         let mut state = TabState::empty(self.tone);
         self.swap_tab_state(&mut state);
+        state.trim_for_background(cx);
         self.tabs[self.active_tab].parked = Some(state);
     }
 
