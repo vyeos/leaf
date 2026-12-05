@@ -60,13 +60,12 @@ Drawn for the app in a hairline style, in `assets/icons`, and compiled in by
 - `stroke-width="1.5"`, `stroke-linecap="square"`, `stroke-linejoin="miter"`,
   `fill="none"`. Corners are sharp. Curves only where the object is round
   (the magnifier, the open book of the view menu).
-- The large page outline on the empty screen (`document.svg`) has a 0.5
-  stroke, so it stays a hairline at 240 px.
 - Colors come from the element (`text_color`), never from the SVG.
 - The window caption buttons (minimize, maximize, close) are thinner still
   (1 px) and follow the platform's look.
 - The brand mark (`leaf.svg`, a leaf split by its midrib) is the one filled
-  icon, drawn at 15 px in the accent. The app icon (`assets/brand/logo.svg`)
+  icon, drawn at 15 px in the accent, and at 240 px in a faint tone on the
+  empty screen. The app icon (`assets/brand/logo.svg`)
   is the same leaf on the charcoal tile Still and Reel share: a sun on still
   water, and a film reel punched out of one disc.
 
@@ -232,7 +231,7 @@ ring is an overlay, so it takes no room when nothing is being dragged.
   with its shortcut and a ghost "Shortcuts" button, then up to six recent
   files, one line each: the name, then the folder in faint mono. A line too
   long for the column ends in "…", the folder first, and the full path shows
-  on hover. A large faint page outline sits to the right, level with the
+  on hover. A large faint leaf, the brand mark, sits to the right, level with the
   text, and is left out when the window is too narrow for both. The sidebar
   is hidden until a document is open.
 - **Loading**: the loading line, with the previous page image or a skeleton

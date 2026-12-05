@@ -18,11 +18,11 @@ const RECENT_SHOWN: usize = 6;
 const TEXT_INDENT: f32 = 0.09;
 const TEXT_MAX_W: f32 = 480.;
 const TEXT_GUTTER: f32 = 32.;
-/// The page outline to the right of the empty state's text, and its margin
+/// The leaf to the right of the empty state's text, and its margin
 /// from the right edge.
 const ART_SIZE: f32 = 240.;
 const ART_MARGIN: f32 = 0.08;
-/// Narrowest reading area that shows the outline beside a full-width column.
+/// Narrowest reading area that shows the leaf beside a full-width column.
 const ART_MIN_WIDTH: f32 = (TEXT_MAX_W + TEXT_GUTTER + ART_SIZE) / (1. - TEXT_INDENT - ART_MARGIN);
 
 impl PdfViewer {
@@ -45,11 +45,11 @@ impl PdfViewer {
     }
 
     fn render_empty(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The page outline only shows where it fits beside the text.
+        // The leaf only shows where it fits beside the text.
         let stage_w = self.viewport_size().0;
         let show_art = stage_w >= ART_MIN_WIDTH;
         // The text column's width, worked out the way the layout below does
-        // (indent, gutter, the outline and its margin), for the recent rows.
+        // (indent, gutter, the leaf and its margin), for the recent rows.
         let art_w = if show_art { ART_SIZE + stage_w * ART_MARGIN } else { 0. };
         let column_w = (stage_w - stage_w * TEXT_INDENT - TEXT_GUTTER - art_w).min(TEXT_MAX_W);
         // A recent row reaches 8 px into the indent but keeps 8 px of padding
@@ -122,12 +122,12 @@ impl PdfViewer {
                     ),
             )
             .when(show_art, |d| {
-                // Oversized page outline as quiet texture, level with the text.
+                // Oversized brand leaf as quiet texture, level with the text.
                 d.child(
                     div()
                         .flex_none()
                         .mr(relative(ART_MARGIN))
-                        .child(svg().path("icons/document.svg").size(px(ART_SIZE)).text_color(theme::hover())),
+                        .child(svg().path("icons/leaf.svg").size(px(ART_SIZE)).text_color(theme::hover())),
                 )
             })
     }

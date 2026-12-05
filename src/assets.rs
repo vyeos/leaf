@@ -15,7 +15,7 @@ macro_rules! icons {
 }
 
 icons!(
-    "alert", "check", "close", "copy", "document", "down", "folder", "fullscreen", "fullscreen-exit", "info",
+    "alert", "check", "close", "copy", "down", "folder", "fullscreen", "fullscreen-exit", "info",
     "keyboard", "lock", "more", "next", "page-text", "prev", "leaf", "save", "search", "settings", "sidebar", "up", "view",
     "win-close", "win-max", "win-min", "win-restore", "zoom-in", "zoom-out",
 );
