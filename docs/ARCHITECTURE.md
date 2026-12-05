@@ -114,6 +114,15 @@ executable, never the working folder:
 `PDFIUM_MUTEX`. The render worker holds it while rendering one page; the UI
 thread takes it briefly for text, search and properties.
 
+**One handle per document.** `open_document` returns an `Arc<DocHandle>`,
+shared by the tab's `OpenDocument` and the render worker
+(`set_document`), so PDFium parses each file once. A `DocHandle` derefs to
+the `PdfDocument` and closes it under `PDFIUM_MUTEX` when the last holder
+lets go, from whichever thread that is. So never let go of the last handle
+while holding the lock (it isn't reentrant): the worker takes its clone
+before locking, so it is dropped after the lock is released. When the last
+tab closes, `clear_document` has the worker let go of its handle too.
+
 **The worker** (`pdf/worker.rs`) is a named thread with a request list under
 a `Mutex` and `Condvar`:
 
@@ -135,15 +144,20 @@ The house rules, as Leaf keeps them:
 1. **Nothing slow on the UI thread.** Page rendering, the slow part, runs on
    the worker. Text extraction and search run on the UI thread under the
    PDFium lock: they are fast for normal documents, search is debounced by
-   160 ms while typing, and characters are extracted once per page and cached.
+   160 ms while typing, and characters are extracted once per page and kept
+   for the last few pages.
    Moving search onto the worker is the next step if long documents need it.
-2. **Hand GPUI what it uploads.** `pdf/render.rs` asks PDFium for BGRA and
-   applies the reading tone to those bytes in place, in one pass, before
-   wrapping them in a `RenderImage`.
+2. **Hand GPUI what it uploads.** `pdf/render.rs` has PDFium render BGRA
+   straight into the buffer the `RenderImage` keeps (`PdfBitmap::from_bytes`),
+   with no bitmap of PDFium's own to copy out of, then applies the reading
+   tone to those bytes in place, in one pass. A test checks the result
+   matches PDFium's own bitmap byte for byte.
 3. **Never upload much more than is on screen.** Pages are rendered at a
    fixed set of zoom levels, `ZOOM_BUCKETS` (50% to 400%), choosing the
    smallest one at or above the current zoom, at the window's scale factor,
-   and never wider than 3,000 px. Thumbnails are 360 px wide.
+   and never wider than 3,000 px. Thumbnails are rendered at the sidebar's
+   width in device pixels, rounded up to 40 px (`thumb_render_width`), and
+   again only when the sidebar grows past that.
 4. **Reuse instead of re-rendering.** Small zoom changes show the cached
    image of the nearest level, scaled, while a sharper one is rendered; during
    Ctrl + wheel zoom nothing new is requested until it has been still for
@@ -155,9 +169,22 @@ The house rules, as Leaf keeps them:
    entry is replaced or evicted, so the GPU atlas doesn't only grow.
 7. **Coalesce wake-ups**: the worker's one-shot signal, and settings writes
    debounced by 700 ms.
-8. **Bound memory, and write the bound down**: at most `MAX_CACHED_PAGES`
-   (48) rendered pages, evicting other zoom levels first, then the pages
-   farthest from the current one. Thumbnails are small and kept per document.
+8. **Bound memory, and write the bound down.** GPUI keeps every image's
+   pixels in memory as well as in the GPU atlas, so each bound counts:
+   - Rendered pages: `PAGE_CACHE_BYTES` (192 MB) of them, always keeping the
+     current page and `KEEP_NEAR` (2) either side at the current zoom. A page
+     at another zoom goes as soon as the sharp one arrives; after that, other
+     zoom levels go first, then the pages farthest from the current one.
+     Counting bytes, not pages, matters: one page at the 3,000 px cap is
+     about 47 MB.
+   - Thumbnails: `MAX_CACHED_THUMBS` (80), the nearest the sidebar's scroll
+     position and the page being read.
+   - Character boxes for selecting text: `MAX_CHAR_PAGES` (8) pages, never
+     dropping the one holding the selection.
+   - Tabs in the background keep only the page they were left on (and the
+     next) and `PARKED_THUMBS` (6) thumbnails either side, and no character
+     boxes (`TabState::trim_for_background`). Coming back shows that page at
+     once; the rest render again behind the thumbnail.
 9. **Look ahead along the reader's path**: two pages either side of the
    visible ones are requested, nearest first. Prefer a lower-quality image to
    a blank: a page shows the nearest cached zoom level, then its thumbnail,
