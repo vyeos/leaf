@@ -35,7 +35,7 @@ reader: PDFium, its render worker, and rendering at fixed zoom levels.
 Cargo.toml        version, dependencies, the release profile, patches
 build.rs          renders the logo SVGs into the app icon (see RELEASE.md)
 src/
-  main.rs         window options, fonts, key bindings, "Open with" events
+  main.rs         opening windows, fonts, key bindings, "Open with" events
   pdf/            the engine: no UI, everything that talks to PDFium
     engine.rs       finding and loading PDFium, opening documents, page sizes, properties
     render.rs       a page to a BGRA image, with the reading tones applied
@@ -198,6 +198,9 @@ itself in as `family::AppInfo` (`main.rs`).
 - `panel.rs`: the Settings panel (a GPUI view the app shows like its
   shortcuts panel) and the title bar's update button. It draws with plain
   GPUI and `theme::*`, not the app's widgets, so it stays the same code.
+  Leaf makes one `FamilySettings` entity for the whole app (the
+  `SharedFamily` global in `viewer/mod.rs`) and every window subscribes to
+  it, so a second window doesn't start its own update checks.
 
 ## Platform pieces
 
@@ -207,15 +210,19 @@ itself in as `family::AppInfo` (`main.rs`).
 - `platform.rs`: the app id `leaf` (it must match the Linux `.desktop`
   file), the macOS menu with Quit, the Dock icon from `build.rs`'s PNG for a
   bare binary, and `file_url_to_path` for "Open with" events.
-- `main.rs`: open the file passed as the first argument, queue macOS
-  `on_open_urls` events until the window exists, quit when the last window
-  closes.
+- `main.rs`: open the files passed as arguments, one tab each, in the first
+  window; queue macOS `on_open_urls` events until a window exists, then open
+  them as a tab in the frontmost Leaf window (a new window if none is open);
+  quit when the last window closes. `open_window` is also what Ctrl N and a
+  tab dragged out of the window use.
 - `assets.rs`: icons and fonts with `include_bytes!` behind GPUI's
   `AssetSource`.
 - `patches/xattr`: `xattr` 0.2.3, pulled in by GPUI, patched for libc's
   removed `ENOATTR` on Linux (see `patches/README.md` for when to drop it).
 - `settings.rs`: a small line-based `state.txt` in the per-user settings
-  folder, with no extra dependencies.
+  folder, with no extra dependencies. It is loaded once in `main.rs` into a
+  GPUI global that every window reads and writes, so two windows never save
+  over each other's recent files.
 - **File dialogs** (Open and Save a copy, in `viewer/document.rs`) use
   `rfd::AsyncFileDialog` awaited in `cx.spawn_in`, never the blocking
   `rfd::FileDialog`: a blocking dialog spins a nested message loop that

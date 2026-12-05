@@ -51,8 +51,8 @@ Download the installer for your system from the
 | Fedora, openSUSE | [leaf-linux-x64.rpm](https://github.com/vyeos/leaf/releases/latest/download/leaf-linux-x64.rpm) | `sudo dnf install ./leaf-linux-x64.rpm` |
 
 Leaf then shows up in the Start menu, Launchpad or your app menu and in
-**Open with** for PDFs; on Windows and Linux, `leaf file.pdf` also works in a
-new terminal. Uninstall it like any other app (on Windows, Settings → Apps).
+**Open with** for PDFs; on Windows and Linux, `leaf file.pdf` (or several
+files, one tab each) also works in a new terminal. Uninstall it like any other app (on Windows, Settings → Apps).
 
 The macOS app isn't notarized by Apple, so the first time, macOS refuses to
 open it: open **System Settings → Privacy & Security** and click **Open

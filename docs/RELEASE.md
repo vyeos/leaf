@@ -102,6 +102,9 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
   damaged file.
 - The keyboard: `?`, the arrows, Space, Home / End, Ctrl G, Esc, and typing
   in the find and page boxes.
+- Tabs: open several files (opening one already open switches to it),
+  Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,
+  onto another Leaf window and out of the window; Ctrl N; `leaf a.pdf b.pdf`.
 - The title bar: drag, double-click to maximize, the caption buttons (and on
   Windows, Snap layouts on hover over maximize); full screen.
 

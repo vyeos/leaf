@@ -143,7 +143,7 @@ only.
   | Element | Radius |
   | --- | --- |
   | Menus, dialogs, the shortcuts panel | 4 px |
-  | Buttons, inputs, tooltips, on-screen messages | 3 px |
+  | Buttons, inputs, tabs, tooltips, on-screen messages | 3 px |
   | Chips, menu rows, thumbnails, page pills, keyboard keys | 2 px |
 
 - Title bar 34 px (38 px on macOS, for the traffic lights). Control bar 44 px.
@@ -181,6 +181,14 @@ and Leaf draws its own in the chrome color (`src/ui/titlebar.rs`):
 - Contents: the brand mark, the file name (the full path in its tooltip), the
   details in mono (page count, size, "Locked" for a password-protected file),
   then Open and the shortcuts button.
+- Tabs (`src/ui/tabs.rs`): with one document the file name is the tab. With
+  two or more, the name and details give way to a row of tabs, 26 px tall,
+  90 to 200 px wide. The current tab sits on the stage color with a hairline
+  border; the others are muted text until hovered. The close button shows
+  only on the current tab and on hover, so the row stays quiet; a middle
+  click also closes. A dragged tab follows the pointer as an elevated chip
+  with the float shadow, and the tab it would replace takes the subtle
+  accent fill.
 - Focus lives in the reading area, never on the window root: GPUI treats a
   mouse-down inside a focusable element as handled, which on Windows would
   stop the title bar from dragging the window.
@@ -208,8 +216,8 @@ right in faint mono. One is open at a time; Esc or a click anywhere else
 closes it, and the button's tooltip is hidden while its menu is open.
 
 **The shortcuts panel** (`?` or F1, `src/ui/help.rs`) slides over the
-content from the right edge with a scrim behind, grouped into Document, Pages
-and View. **Dialogs** (properties, password) are centered over a scrim, with
+content from the right edge with a scrim behind, grouped into Document, Tabs,
+Pages and View. **Dialogs** (properties, password) are centered over a scrim, with
 a 44 px header and a close button.
 
 **Full screen:** the title bar hides and the pages take its room. (Still and
