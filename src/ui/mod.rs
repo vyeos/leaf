@@ -19,6 +19,7 @@ mod bars;
 mod document_view;
 mod find_bar;
 mod help;
+mod info;
 pub mod input;
 mod menu;
 mod overlays;

@@ -94,6 +94,8 @@ pub enum SidebarTab {
 /// The drop-down menu that is open, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKind {
+    /// The active tab's file: its path, details, Copy path, Show in folder.
+    Info,
     Zoom,
     View,
     More,

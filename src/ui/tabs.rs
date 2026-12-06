@@ -7,7 +7,8 @@ use gpui::{prelude::*, *};
 use super::widgets::{path_tip, tip};
 use crate::theme;
 use crate::viewer::keys::keys;
-use crate::viewer::{DraggedTab, PdfViewer};
+use super::info;
+use crate::viewer::{DraggedTab, MenuKind, PdfViewer};
 
 const TAB_H: f32 = 26.;
 const TAB_MIN_W: f32 = 90.;
@@ -98,7 +99,11 @@ impl PdfViewer {
         let id = self.tabs[index].id;
         let active = index == self.active_tab;
         let title = self.tab_title(index).unwrap_or_else(|| "New tab".into());
+        let file = self.tab_path(index);
         let path = self.tab_path(index).map(|p| p.display().to_string());
+        // The active tab is the file's name: a click on it opens the file's info.
+        let has_info = active && file.is_some();
+        let info_open = has_info && self.open_menu == Some(MenuKind::Info);
         let group = SharedString::from(format!("tab-{id}"));
 
         let close = div()
@@ -126,6 +131,7 @@ impl PdfViewer {
         let tab = div()
             .id(("tab", id))
             .group(group)
+            .relative()
             .flex_none()
             .flex_shrink()
             .min_w(px(TAB_MIN_W))
@@ -151,14 +157,28 @@ impl PdfViewer {
                         .hover(|s| s.bg(theme::hover()).text_color(theme::text()))
                 }
             })
+            .when(info_open, |d| d.bg(theme::active()))
             .child(div().flex_1().min_w_0().truncate().child(title))
+            .when(has_info, |d| {
+                d.child(svg().flex_none().path("icons/down.svg").size(px(12.)).text_color(theme::text_faint()))
+            })
             .child(close)
-            .when_some(path, |d, path| d.tooltip(path_tip(path)))
+            .map(|d| match path {
+                Some(_) if has_info => d.tooltip(tip("File info", None)),
+                Some(path) => d.tooltip(path_tip(path)),
+                None => d,
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(i) = this.tab_index_by_id(id) {
-                    this.switch_tab(i, window, cx);
+                    if i == this.active_tab && this.tab_path(i).is_some() {
+                        cx.stop_propagation();
+                        this.toggle_menu(MenuKind::Info, cx);
+                    } else {
+                        this.switch_tab(i, window, cx);
+                    }
                 }
             }))
+            .when_some(file.filter(|_| info_open), |d, file| d.child(self.render_file_info(file, cx)))
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| {
@@ -197,5 +217,21 @@ impl PdfViewer {
                 cx.notify();
             }));
         self.tab_draggable(tab, index, window, cx)
+    }
+
+    /// The active tab's file: full path, details, Copy path, Show in folder.
+    fn render_file_info(&self, path: std::path::PathBuf, cx: &mut Context<Self>) -> impl IntoElement {
+        let full = path.to_string_lossy().into_owned();
+        info::popover(
+            info::panel(&full, self.details())
+                .child(info::row("info-copy", "Copy path").on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+                    this.close_menu(cx);
+                })))
+                .child(info::row("info-show", info::SHOW_IN_FOLDER).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.reveal_path(&path);
+                    this.close_menu(cx);
+                }))),
+        )
     }
 }

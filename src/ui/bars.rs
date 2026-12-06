@@ -79,12 +79,6 @@ impl PdfViewer {
             .items_center()
             .gap(px(GROUP_GAP))
             .child(
-                icon_button("toggle-sidebar", "sidebar", has_doc && self.sidebar_open, has_doc)
-                    .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-            )
-            .child(divider())
-            .child(
                 icon_button("prev-page", "prev", false, has_doc && !at_start)
                     .tooltip(tip("Previous page", Some("Left")))
                     .on_click(cx.listener(|this, _, window, cx| this.change_page(-1, window, cx))),

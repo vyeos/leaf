@@ -1,6 +1,6 @@
 //! What shows instead of a document: nothing open (with the recent files),
-//! and a file that wouldn't open. Both follow the house pattern: placed 9%
-//! from the left, an accent label, one headline, one sentence, the buttons.
+//! and a file that wouldn't open. Both follow the house pattern (the empty
+//! state centered, the error 9% from the left): an accent label, one headline, one sentence, the buttons.
 
 use std::path::PathBuf;
 
@@ -14,17 +14,17 @@ use crate::viewer::keys::keys;
 
 /// How many recent files the empty state lists.
 const RECENT_SHOWN: usize = 6;
-/// The empty and error states' text: indented 9% from the left, at most
-/// 480 px wide, with a gutter before whatever is to its right.
-const TEXT_INDENT: f32 = 0.09;
+/// The empty state: the text and the leaf share one column centered in the
+/// reading area, at most `COLUMN_MAX_W` wide with `COLUMN_MARGIN` each side.
+const COLUMN_MAX_W: f32 = 880.;
+const COLUMN_MARGIN: f32 = 40.;
+/// The text: at most 480 px wide, with a gutter before the leaf.
 const TEXT_MAX_W: f32 = 480.;
 const TEXT_GUTTER: f32 = 32.;
-/// The leaf to the right of the empty state's text, and its margin
-/// from the right edge.
+/// The leaf at the column's right.
 const ART_SIZE: f32 = 240.;
-const ART_MARGIN: f32 = 0.08;
-/// Narrowest reading area that shows the leaf beside a full-width column.
-const ART_MIN_WIDTH: f32 = (TEXT_MAX_W + TEXT_GUTTER + ART_SIZE) / (1. - TEXT_INDENT - ART_MARGIN);
+/// Narrowest column that shows the leaf beside full-width text.
+const ART_MIN_WIDTH: f32 = TEXT_MAX_W + TEXT_GUTTER + ART_SIZE;
 
 impl PdfViewer {
     pub(crate) fn render_stage_state(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -48,11 +48,12 @@ impl PdfViewer {
     fn render_empty(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The leaf only shows where it fits beside the text.
         let stage_w = self.viewport_size().0;
-        let show_art = stage_w >= ART_MIN_WIDTH;
-        // The text column's width, worked out the way the layout below does
-        // (indent, gutter, the leaf and its margin), for the recent rows.
-        let art_w = if show_art { ART_SIZE + stage_w * ART_MARGIN } else { 0. };
-        let column_w = (stage_w - stage_w * TEXT_INDENT - TEXT_GUTTER - art_w).min(TEXT_MAX_W);
+        let outer_w = (stage_w - 2. * COLUMN_MARGIN).clamp(0., COLUMN_MAX_W);
+        let show_art = outer_w >= ART_MIN_WIDTH;
+        // The text's width, worked out the way the layout below does (the
+        // centered column, the gutter and the leaf), for the recent rows.
+        let art_w = if show_art { ART_SIZE } else { 0. };
+        let column_w = (outer_w - TEXT_GUTTER - art_w).min(TEXT_MAX_W);
         // A recent row reaches 8 px into the indent but keeps 8 px of padding
         // each side; keep a pixel spare for rounding.
         let row_text_w = (column_w - 9.).max(0.);
@@ -63,16 +64,17 @@ impl PdfViewer {
             recent.push(recent_row(i, path, row_text_w, window, cx));
         }
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
+        div().absolute().inset_0().flex().items_center().justify_center().child(
+            div()
+                .w_full()
+                .max_w(px(COLUMN_MAX_W))
+                .mx(px(COLUMN_MARGIN))
+                .flex()
+                .items_center()
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .pl(relative(TEXT_INDENT))
                     .pr(px(TEXT_GUTTER))
                     .child(
                         div()
@@ -127,10 +129,10 @@ impl PdfViewer {
                 d.child(
                     div()
                         .flex_none()
-                        .mr(relative(ART_MARGIN))
                         .child(svg().path("icons/leaf.svg").size(px(ART_SIZE)).text_color(theme::hover())),
                 )
-            })
+            }),
+        )
     }
 
     fn render_error(&self, name: String, message: String, cx: &mut Context<Self>) -> impl IntoElement {

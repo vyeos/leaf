@@ -194,15 +194,18 @@ and Leaf draws its own in the chrome color (`src/ui/titlebar.rs`):
 
 - Windows: the caption buttons are hit-test areas (`window_control_area`)
   that the system treats as native, so snapping and the maximize flyout work.
-- macOS: the system's traffic lights sit over the bar, with 80 px left free.
+- macOS: the system's traffic lights sit over the bar, with 76 px left free.
 - Linux: Leaf asks for server-side decorations. Where the compositor refuses
   (GNOME on Wayland), it draws the caption buttons and starts window moves
   itself.
-- Contents: the brand mark, the file name (the full path in its tooltip), the
-  details in mono (page count, size, "Locked" for a password-protected file),
-  then Open and the shortcuts button.
+- Contents: the sidebar toggle at the far left (`Ctrl B`, as in every app
+  with a sidebar), the brand mark, the tabs, then Open and the shortcuts button.
+  The current tab, with a small down chevron, is the file name as a button:
+  a click opens the file-info panel under it (full path; page count, size,
+  "Locked" for a password-protected file; Copy path, Show in folder). Other
+  tabs show their full path as a tooltip.
 - Tabs (`src/ui/tabs.rs`): with one document the file name is the tab. With
-  two or more, the name and details give way to a row of tabs, 26 px tall,
+  two or more, a row of tabs, 26 px tall,
   90 to 200 px wide. The current tab sits on the stage color with a hairline
   border; the others are muted text until hovered. The close button shows
   only on the current tab and on hover, so the row stays quiet; a middle
@@ -213,7 +216,7 @@ and Leaf draws its own in the chrome color (`src/ui/titlebar.rs`):
   mouse-down inside a focusable element as handled, which on Windows would
   stop the title bar from dragging the window.
 
-**Control bar** (`src/ui/bars.rs`): the sidebar toggle; previous page, the
+**Control bar** (`src/ui/bars.rs`): previous page, the
 page box, the page count and next page; find. In the middle, the selection
 size in faint mono. On the right: zoom out, the zoom menu (showing the
 percentage), zoom in; the view menu (page layout and reading tone); the
@@ -259,7 +262,8 @@ ring is an overlay, so it takes no room when nothing is being dragged.
 
 ## States
 
-- **Empty** (nothing open), placed 9% from the left: "NO DOCUMENT" in the
+- **Empty** (nothing open), one column centered in the reading area (at
+  most 880 px, the leaf at its right): "NO DOCUMENT" in the
   accent, "Open a PDF to read it", one sentence, a primary "Open file" button
   with its shortcut and a ghost "Shortcuts" button, then up to six recent
   files, one line each: the name, then the folder in faint mono. A line too

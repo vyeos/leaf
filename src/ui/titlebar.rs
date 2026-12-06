@@ -4,7 +4,7 @@
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{brand_mark, icon_button, mono_beside_text, tip};
+use super::widgets::{brand_mark, icon_button, tip};
 use crate::theme::{self, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::document::format_bytes;
@@ -18,6 +18,7 @@ impl PdfViewer {
         // - Linux: the window manager when it can; otherwise (GNOME on Wayland) we
         //   draw the buttons and start window moves ourselves.
         let mac = cfg!(target_os = "macos");
+        let has_doc = self.doc.is_some();
         let own_buttons = cfg!(windows)
             || (cfg!(target_os = "linux") && matches!(window.window_decorations(), Decorations::Client { .. }));
         let manual_controls = !cfg!(windows) && own_buttons;
@@ -77,12 +78,17 @@ impl PdfViewer {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .pl(px(if mac { 80. } else { 12. }))
+                    .pl(px(if mac { 76. } else { 4. }))
                     .min_w_0()
                     .flex_1()
+                    .child(
+                        icon_button("toggle-sidebar", "sidebar", has_doc && self.sidebar_open, has_doc)
+                            .occlude()
+                            .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    )
                     .child(brand_mark())
-                    .child(self.render_tab_strip(window, cx))
-                    .when_some(self.details(), |d, details| d.child(render_details(details))),
+                    .child(self.render_tab_strip(window, cx)),
             )
             .child(
                 div()
@@ -130,7 +136,7 @@ impl PdfViewer {
     }
 
     /// "214 pages  ·  2.4 MB  ·  Locked"
-    fn details(&self) -> Option<String> {
+    pub(crate) fn details(&self) -> Option<String> {
         let doc = self.doc.as_ref()?;
         let pages = doc.page_count();
         let mut parts = vec![format!("{pages} {}", if pages == 1 { "page" } else { "pages" })];
@@ -142,9 +148,4 @@ impl PdfViewer {
         }
         Some(parts.join("  ·  "))
     }
-}
-
-/// Page count and file size, in mono after the name.
-fn render_details(details: String) -> impl IntoElement {
-    mono_beside_text(11.5).flex_none().text_color(theme::text_faint()).child(details)
 }
