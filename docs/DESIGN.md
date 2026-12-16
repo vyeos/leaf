@@ -88,11 +88,13 @@ Drawn for the app in a hairline style, in `assets/icons`, and compiled in by
 - Colors come from the element (`text_color`), never from the SVG.
 - The window caption buttons (minimize, maximize, close) are thinner still
   (1 px) and follow the platform's look.
-- The brand mark (`leaf.svg`, a leaf split by its midrib) is the one filled
-  icon, drawn at 15 px in the accent, and at 240 px in a faint tone on the
-  empty screen. The app icon (`assets/brand/logo.svg`)
-  is the same leaf on the charcoal tile Still and Reel share: a sun on still
-  water, and a film reel punched out of one disc.
+- The app icon (`assets/brand/logo.svg`) is the one place with gradients and
+  depth: the same leaf as a real one, folded along its midrib, with a white
+  stem, lit from above on a dark tile. Still and Reel are drawn the same way:
+  a glass sun on still water, and a metal film reel. `logo-small.svg` is a
+  simpler drawing for 16–32 px. The same icon is the mark
+  in the title bar, at 16 px, and fills the empty screen beside the text, at
+  240 px. Both are rendered from the SVGs by `build.rs`.
 
 ## Color
 
@@ -268,7 +270,7 @@ ring is an overlay, so it takes no room when nothing is being dragged.
   with its shortcut and a ghost "Shortcuts" button, then up to six recent
   files, one line each: the name, then the folder in faint mono. A line too
   long for the column ends in "…", the folder first, and the full path shows
-  on hover. A large faint leaf, the brand mark, sits to the right, level with the
+  on hover. The app icon sits to the right, level with the
   text, and is left out when the window is too narrow for both. The sidebar
   is hidden until a document is open.
 - **Loading**: the loading line, with the previous page image or a skeleton
@@ -295,7 +297,7 @@ In `src/ui/widgets.rs` unless noted, copied from Still:
 | `tip` | Tooltip: label plus its `kbd` |
 | `osd` | On-screen message, top-left of the content, mono, scrim behind |
 | `loading_line` | The indeterminate line |
-| `brand_mark` | Leaf's mark, 15 px, in the accent |
+| `brand_mark` | The app icon, 16 px |
 | `TextInput` (`ui/input.rs`) | GPUI's text-input example, ported: selection, clipboard, IME, masking for passwords |
 | `menu::panel` / `menu::row` (`ui/menu.rs`) | Menu surface and a row with a tick column and its shortcut |
 | `scrollbar` (`ui/scrollbar.rs`) | 6 px thumb in a 10 px hit area; drag it or press the track |

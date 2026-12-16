@@ -125,11 +125,11 @@ impl PdfViewer {
                     ),
             )
             .when(show_art, |d| {
-                // Oversized brand leaf as quiet texture, level with the text.
+                // The app icon, level with the text.
                 d.child(
                     div()
                         .flex_none()
-                        .child(svg().path("icons/leaf.svg").size(px(ART_SIZE)).text_color(theme::hover())),
+                        .child(img(crate::assets::LOGO).size(px(ART_SIZE))),
                 )
             }),
         )

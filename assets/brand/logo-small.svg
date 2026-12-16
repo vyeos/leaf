@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- The Leaf mark for 16-32 px: full-bleed tile, the leaf larger, a wider midrib. -->
-  <rect x="0" y="0" width="256" height="256" rx="60" fill="#1b1e24"/>
-  <g transform="translate(128 128) scale(1.18) translate(-122 -134)" fill="#e5a34b">
-    <path fill-rule="evenodd" d="M64 192C64 112 112 64 196 60C196 144 148 192 64 192Z M76.8 170L172 74.8L181.2 84L86 179.2Z"/>
-    <path d="M48 208L66 190" fill="none" stroke="#e5a34b" stroke-width="14" stroke-linecap="square"/>
-  </g>
+<!-- The Leaf mark for 16-32 px: full-bleed tile, a larger leaf, no veins, a thicker stem. -->
+<defs><linearGradient id="t" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256"><stop offset="0" stop-color="#58442e"/><stop offset="0.55" stop-color="#121217"/><stop offset="1" stop-color="#291f16"/></linearGradient>
+<linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dcdde4"/></linearGradient>
+<linearGradient id="la" gradientUnits="userSpaceOnUse" x1="-60" y1="-60" x2="0" y2="80"><stop offset="0" stop-color="#ffe0a0"/><stop offset="1" stop-color="#e09a38"/></linearGradient><linearGradient id="lb" gradientUnits="userSpaceOnUse" x1="0" y1="-60" x2="60" y2="80"><stop offset="0" stop-color="#e09a38"/><stop offset="1" stop-color="#a8621a"/></linearGradient></defs>
+<rect width="256" height="256" rx="58" fill="url(#t)"/>
+<g transform="translate(135 121) rotate(45)"><path d="M0 -118A140 140 0 0 0 0 118Z" fill="url(#la)"/><path d="M0 -118A140 140 0 0 1 0 118Z" fill="url(#lb)"/><path d="M0 -70V141" stroke="#fff" stroke-width="17" stroke-linecap="round"/></g>
 </svg>
