@@ -61,8 +61,8 @@ impl PdfViewer {
             ZoomMode::FitWidth => by_width,
             ZoomMode::FitPage => {
                 // Use the tallest page so the zoom stays put while scrolling
-                // through documents with mixed page sizes.
-                let by_height = (vh - PAGE_PADDING * 2.0) / (doc.max_height_pts * PX_PER_PT);
+                // through documents with mixed page sizes. Clear of the islands.
+                let by_height = (vh - PAGE_PADDING - self.frame.below_pages(true)) / (doc.max_height_pts * PX_PER_PT);
                 by_width.min(by_height)
             }
             ZoomMode::Custom(z) => z,

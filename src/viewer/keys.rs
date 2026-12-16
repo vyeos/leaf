@@ -1,5 +1,5 @@
-//! Actions, their key bindings, the shortcut list the "?" panel shows, and
-//! the page-number box.
+//! Actions, their key bindings, the shortcuts Settings lists, and the
+//! page-number box.
 //!
 //! Bindings live in three key contexts:
 //!
@@ -15,6 +15,7 @@
 //! Keep [`SHORTCUTS`] in step with [`bind_keys`].
 
 use super::{Overlay, PdfViewer, ZoomMode};
+use crate::family::panel::{Page, Shortcuts};
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
 
@@ -104,7 +105,7 @@ pub fn bind_keys(cx: &mut App) {
     }
 }
 
-/// (group, [(keys, description)]) shown in the shortcuts panel. Keys are
+/// (group, [(keys, description)]) as Settings lists them. Keys are
 /// written the Windows / Linux way; [`keys`] turns them into the Mac ones.
 pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
     (
@@ -148,8 +149,8 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl 2", "Fit width"),
             ("Ctrl B", "Show or hide the sidebar"),
             ("F / F11", "Full screen"),
-            ("?", "This panel"),
-            ("Ctrl ,", "Theme and updates"),
+            ("?", "Shortcuts"),
+            ("Ctrl ,", "Settings"),
         ],
     ),
 ];
@@ -170,13 +171,21 @@ pub fn keys(label: &str) -> String {
         .replace("Enter", "Return")
 }
 
+/// [`SHORTCUTS`] for the Settings window.
+pub fn shortcuts() -> Shortcuts {
+    let rows = |rows: &[(&'static str, &'static str)]| {
+        rows.iter().map(|&(combo, what)| (keys(combo).into(), what.into())).collect()
+    };
+    SHORTCUTS.iter().map(|&(group, list)| (group.into(), rows(list))).collect()
+}
+
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
-    /// True while a dialog (not the shortcuts or settings panel) is open:
+    /// True while a dialog (not Settings) is open:
     /// keys other than Esc are not for the viewer then.
     pub(crate) fn dialog_open(&self) -> bool {
-        self.overlay.as_ref().is_some_and(|o| !matches!(o, Overlay::Shortcuts | Overlay::Settings))
+        self.overlay.as_ref().is_some_and(|o| *o != Overlay::Settings)
     }
 
     /// The root's key context: `Viewer`, or `Dialog` while a dialog is open.
@@ -224,22 +233,20 @@ impl PdfViewer {
             .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_by(-ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_by(ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScreenUp, window, cx| {
-                let (_, vh) = this.viewport_size();
-                this.scroll_by(-vh * 0.85, window, cx)
+                this.scroll_by(-this.screenful(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &ScreenDown, window, cx| {
-                let (_, vh) = this.viewport_size();
-                this.scroll_by(vh * 0.85, window, cx)
+                this.scroll_by(this.screenful(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
-            .on_action(cx.listener(|this, _: &ToggleHelp, _, cx| this.toggle_shortcuts(cx)))
-            .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
+            .on_action(cx.listener(|this, _: &ToggleHelp, _, cx| this.toggle_settings(Page::Shortcuts, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(Page::Look, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
     }
 
-    /// Esc closes or clears the topmost thing: a menu, then a dialog or the
-    /// shortcuts panel, then an edit in the page box, the find bar, the
+    /// Esc closes or clears the topmost thing: a menu, then a dialog or
+    /// Settings, then an edit in the page box, the find bar, the
     /// text selection, and last full screen.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_menu.is_some() {

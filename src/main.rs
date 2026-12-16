@@ -3,9 +3,9 @@
 //! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
 //! - [`viewer`]: viewer state and behaviour
 //! - [`ui`]: drawing the window, plus the shared widgets
-//! - [`theme`]: colors (from the theme in use), fonts and sizes
+//! - [`theme`]: the shared look, the tints over the pages, and sizes
 //! - [`settings`]: state remembered between runs
-//! - [`family`]: what Leaf shares with Still and Reel: themes, updates, the Settings panel
+//! - [`family`]: what Leaf shares with Still and Reel: the look, the widgets, Settings, updates
 //! - [`assets`]: embedded icons and fonts
 //! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
 
@@ -14,6 +14,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+#[allow(dead_code)] // The same in every app, and not every app uses all of it.
 mod family;
 mod instance;
 mod pdf;
@@ -153,7 +154,7 @@ pub fn open_window(
         titlebar: Some(TitlebarOptions {
             title: Some("Leaf".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(13.), px(13.))),
+            traffic_light_position: Some(point(px(14.), px(14.))),
         }),
         window_min_size: Some(size(px(640.), px(420.))),
         app_id: Some(platform::APP_ID.into()),

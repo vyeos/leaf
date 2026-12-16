@@ -1,61 +1,95 @@
-//! The find bar, docked above the pages: the query, a match-case chip, the
-//! result count, previous / next, and close on the far right.
+//! The find bar: the query with the result count in it, match case, previous
+//! and next, and close. An island at the top right of the pages or, with one
+//! bar, a row above them.
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{chip, icon_button, tip};
-use crate::theme::{self, MONO_FONT, size};
+use super::input::text_field;
+use crate::family::kit::{self, ISLAND_GAP, TITLEBAR_H, chip, icon_button, mono, tip};
+use crate::theme::{self, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::keys::keys;
 
-pub fn render(viewer: &PdfViewer, cx: &mut Context<PdfViewer>) -> impl IntoElement {
-    let status = viewer.search_status();
-    let no_results = status.as_deref() == Some("No results");
-    let has_results = !viewer.search_matches.is_empty();
+/// Wide enough for a few words and "12 of 340".
+const ISLAND_W: f32 = 400.;
+const FIELD_W: f32 = 420.;
 
-    div()
-        .id("find-bar")
-        .flex_none()
-        .h(px(size::HEADER_H))
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(8.))
-        .bg(theme::chrome())
-        .border_b_1()
-        .border_color(theme::border())
-        // Keep clicks in the bar from reaching the page underneath.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(svg().flex_none().path("icons/search.svg").size(px(16.)).mx(px(4.)).text_color(theme::text_faint()))
-        .child(div().flex_1().max_w(px(380.)).min_w(px(160.)).h(px(26.)).child(viewer.search_input.clone()))
-        .child(
-            chip("find-case", "Aa", viewer.search_match_case)
-                .tooltip(tip("Match case", None))
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_match_case(window, cx))),
-        )
-        .child(
-            icon_button("find-prev", "up", false, has_results)
-                .tooltip(tip("Previous result", Some(&keys("Shift Enter"))))
-                .on_click(cx.listener(|this, _, window, cx| this.step_search(-1, window, cx))),
-        )
-        .child(
-            icon_button("find-next", "down", false, has_results)
-                .tooltip(tip("Next result", Some(&keys("Enter"))))
-                .on_click(cx.listener(|this, _, window, cx| this.step_search(1, window, cx))),
-        )
-        .child(
-            div()
-                .pl(px(4.))
-                .font_family(MONO_FONT)
-                .text_size(px(12.))
-                .text_color(if no_results { theme::accent() } else { theme::text_muted() })
-                .child(status.unwrap_or_default()),
-        )
-        .child(div().flex_1())
-        .child(
-            icon_button("find-close", "close", false, true)
-                .tooltip(tip("Close", Some("Esc")))
-                .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
-        )
+impl PdfViewer {
+    /// Over the pages: the island, or the row while full screen has no room
+    /// of its own for it. `None` when it is closed or [`Self::render_find_row`]
+    /// draws it.
+    pub(crate) fn render_find_over(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let frame = self.frame;
+        if !frame.find || !(frame.islands || frame.fullscreen) {
+            return None;
+        }
+        if !frame.islands {
+            let row = self.render_find_row(window, cx).absolute().top(px(TITLEBAR_H)).left_0().right_0();
+            return Some(row.occlude().bg(theme::elevated()).into_any_element());
+        }
+        let island = kit::island()
+            .absolute()
+            .top(px(frame.find_top()))
+            .right(px(ISLAND_GAP))
+            .w(px(ISLAND_W.min(frame.page_area().0 - ISLAND_GAP * 2.)))
+            .child(self.render_find_controls(window, cx).w_full());
+        Some(island.into_any_element())
+    }
+
+    /// The row above the pages, with one bar.
+    pub(crate) fn render_find_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .h(px(size::HEADER_H))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(theme::border())
+            .child(self.render_find_controls(window, cx).w_full())
+    }
+
+    fn render_find_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let status = self.search_status();
+        let no_results = status.as_deref() == Some("No results");
+        let has_results = !self.search_matches.is_empty();
+
+        kit::group()
+            .child(
+                text_field(&self.search_input, window, cx)
+                    .min_w_0()
+                    .map(|d| if self.frame.islands { d.flex_1() } else { d.flex_shrink().w(px(FIELD_W)) })
+                    .mr(px(4.))
+                    .gap(px(8.))
+                    .children(status.map(|status| {
+                        mono(11.)
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_color(if no_results { theme::danger() } else { theme::text_faint() })
+                            .child(status)
+                    })),
+            )
+            .child(
+                chip("find-case", "Aa", self.search_match_case)
+                    .tooltip(tip("Match case", None))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_match_case(window, cx))),
+            )
+            .child(
+                icon_button("find-prev", "up", false, has_results)
+                    .tooltip(tip("Previous result", Some(&keys("Shift Enter"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.step_search(-1, window, cx))),
+            )
+            .child(
+                icon_button("find-next", "down", false, has_results)
+                    .tooltip(tip("Next result", Some(&keys("Enter"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.step_search(1, window, cx))),
+            )
+            // In a row wider than the field gets, close stays at the far end.
+            .when(!self.frame.islands, |d| d.child(div().flex_1()))
+            .child(
+                icon_button("find-close", "close", false, true)
+                    .tooltip(tip("Close", Some("Esc")))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+            )
+    }
 }

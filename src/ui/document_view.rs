@@ -2,8 +2,8 @@
 //! placed absolutely from the precomputed [`Layout`].
 
 use super::scrollbar::{ScrollTarget, scrollbar};
-use super::widgets;
 use crate::{
+    family::kit,
     pdf::{NormRect, PageTone},
     theme,
     viewer::{Layout, PdfViewer},
@@ -12,12 +12,15 @@ use gpui::{prelude::*, *};
 
 /// How strongly Ctrl + wheel zooms per pixel of scroll.
 const WHEEL_ZOOM_RATE: f32 = 0.003;
+/// Paper has corners: just enough to look cut, not drawn.
+const PAGE_RADIUS: f32 = 3.;
 
 impl PdfViewer {
     pub(crate) fn render_document_view(
         &mut self,
         layout: &Layout,
         visible: &[usize],
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let view = cx.entity().downgrade();
@@ -43,7 +46,6 @@ impl PdfViewer {
             )
             .children(pages);
 
-        // The find bar docks as a row on top; the scrollable pages fill the rest.
         // While pages are still rendering or a search runs, the loading line
         // shows along the top; whatever is ready stays visible underneath.
         let working = self.search_pending || visible.iter().any(|&i| !self.has_sharp_page(i));
@@ -100,14 +102,13 @@ impl PdfViewer {
             );
 
         div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .flex()
             .flex_col()
-            .bg(theme::stage())
-            .when(self.search_open, |el| el.child(self.render_find_bar(cx)))
-            .child(pages_area.when(working, |d| d.child(widgets::loading_line())))
+            .when(self.frame.find && !self.frame.islands && !self.frame.fullscreen, |d| {
+                d.child(self.render_find_row(window, cx))
+            })
+            .child(pages_area.bg(theme::stage()).when(working, |d| d.child(kit::loading_line())))
     }
 
     fn render_page(
@@ -121,8 +122,8 @@ impl PdfViewer {
     ) -> AnyElement {
         let image = self.best_page_image(i);
         let paper = self.tone.paper_rgb();
-        let skeleton = theme::skeleton(self.tone == PageTone::Dark);
-        let shadow = |alpha: f32| gpui::black().opacity(alpha);
+        let dark_paper = self.tone == PageTone::Dark;
+        let skeleton = theme::skeleton(dark_paper);
 
         let selection = self.selection_rects(i);
         let matches: Vec<(NormRect, bool)> = self
@@ -144,18 +145,18 @@ impl PdfViewer {
             .w(px(w))
             .h(px(h))
             .bg(rgb(paper))
-            .rounded(px(2.0))
+            .rounded(theme::r(PAGE_RADIUS))
             .shadow(vec![
                 BoxShadow {
-                    color: shadow(0.45),
+                    color: theme::page_shadow(),
                     offset: point(px(0.0), px(6.0)),
-                    blur_radius: px(18.0),
-                    spread_radius: px(-4.0),
+                    blur_radius: px(24.0),
+                    spread_radius: px(-6.0),
                 },
                 BoxShadow {
-                    color: shadow(0.35),
-                    offset: point(px(0.0), px(0.0)),
-                    blur_radius: px(1.5),
+                    color: theme::page_shadow().opacity(0.6),
+                    offset: point(px(0.0), px(1.0)),
+                    blur_radius: px(3.0),
                     spread_radius: px(0.0),
                 },
             ])
@@ -169,16 +170,16 @@ impl PdfViewer {
                 }),
             )
             .child(match image {
-                Some(image) => img(image).size_full().into_any_element(),
+                Some(image) => img(image).size_full().rounded(theme::r(PAGE_RADIUS)).into_any_element(),
                 None => page_skeleton(i, w, skeleton).into_any_element(),
             })
             .children(
                 matches
                     .into_iter()
                     .map(move |(r, active)| {
-                        overlay_rect(r, w, h, if active { theme::match_active() } else { theme::match_bg() })
+                        overlay_rect(r, w, h, if active { theme::match_active(dark_paper) } else { theme::match_bg() })
                             .when(active, |el| {
-                                el.border_1().border_color(theme::match_active_edge())
+                                el.border_1().border_color(theme::match_active_edge(dark_paper))
                             })
                     }),
             )
@@ -188,10 +189,6 @@ impl PdfViewer {
                     .map(move |r| overlay_rect(r, w, h, theme::selection())),
             )
             .into_any_element()
-    }
-
-    fn render_find_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        super::find_bar::render(self, cx)
     }
 }
 
@@ -233,6 +230,6 @@ fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {
         .top(px(rect.top * page_h - 1.0))
         .w(px((rect.width * page_w).max(2.0) + 2.0))
         .h(px((rect.height * page_h).max(2.0) + 2.0))
-        .rounded(px(1.))
+        .rounded(px(2.))
         .bg(fill)
 }

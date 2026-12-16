@@ -25,7 +25,7 @@ pub struct ScrollDrag {
 
 /// Width of the bar's hit area; the thumb itself is narrower.
 const BAR: f32 = 10.;
-const THUMB: f32 = 6.;
+const THUMB: f32 = 4.;
 const MIN_THUMB: f32 = 24.;
 const PAD: f32 = 2.;
 
@@ -98,7 +98,7 @@ pub fn scrollbar(
     let vertical = axis == Axis::Vertical;
     let id = (if vertical { "vbar" } else { "hbar" }, target as usize);
     let thumb_at = PAD + geo.thumb_pos;
-    let thumb_color = if dragging { theme::text_faint() } else { theme::border_strong() };
+    let thumb_color = if dragging { theme::text_faint() } else { theme::track() };
 
     Some(
         div()
@@ -122,11 +122,11 @@ pub fn scrollbar(
             .child(
                 div()
                     .absolute()
-                    .rounded(px(THUMB / 2.))
+                    .rounded(theme::pill())
                     .bg(thumb_color)
                     .hover(|s| s.bg(theme::text_faint()))
                     .map(|d| {
-                        let side = px((BAR - THUMB) / 2.);
+                        let side = px(PAD);
                         if vertical {
                             d.top(px(thumb_at)).h(px(geo.thumb_len)).right(side).w(px(THUMB))
                         } else {

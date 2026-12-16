@@ -6,7 +6,7 @@ A calm, fast PDF reader for the desktop, written in Rust with GPUI and PDFium.
 Runs on Windows, macOS and Linux.
 
 <p align="center">
-  <img src="docs/screenshots/reading.png" alt="Leaf showing a booklet as a two-page spread, with page thumbnails in the sidebar and the current page outlined in amber" width="900">
+  <img src="docs/screenshots/reading.png" alt="Leaf showing a booklet as a two-page spread, with page thumbnails in the sidebar and the current page outlined in gold" width="900">
 </p>
 
 ## Features
@@ -20,24 +20,23 @@ Runs on Windows, macOS and Linux.
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
-| Shortcuts | Press ? in the app for the full list |
-| Themes | Charcoal, Midnight, Graphite or the light Paper, in any accent, for all three apps or just this one (`Ctrl ,`). A saved theme shows up in Still, Reel and Leaf; export it as a `.theme` file to share, or import one you're sent |
+| Shortcuts | Press `?` in the app for the full list |
+| Look | Dark or light, the accent, the window's material, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any color, font and text size |
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. First/last page
-is Cmd Up / Cmd Down, and Cmd Q quits. Full screen, zoom and the shortcuts
-panel use the same keys in Still, Reel and Leaf.
+is Cmd Up / Cmd Down, and Cmd Q quits. Full screen, zoom, shortcuts and
+Settings use the same keys in Still, Reel and Leaf.
 
 | Find, outline and dark pages | Welcome page |
 | --- | --- |
-| <img src="docs/screenshots/find-dark.png" alt="The find bar docked above dark pages, with matches highlighted and the document outline in the sidebar, the current section in amber" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: Open file and Shortcuts buttons with their keys, and recent files with their folders" width="440"> |
+| <img src="docs/screenshots/find-dark.png" alt="The find bar over dark pages, with matches highlighted and the document outline in the sidebar, the current section marked" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: Open file and Shortcuts buttons with their keys, and recent files with their folders" width="440"> |
 
 Leaf shares its look with its sibling apps,
 [Still](https://github.com/vyeos/still) (images) and
-[Reel](https://github.com/vyeos/reel) (video): its own title bar, charcoal
-chrome in thin bars, bundled Barlow Semi Condensed and Azeret Mono, hairline
-icons drawn for the app, and Leaf's amber as the one accent. The pages keep
-their reading tone. See [docs/DESIGN.md](docs/DESIGN.md).
+[Reel](https://github.com/vyeos/reel) (video): soft panels, controls on small
+islands over the content, icons drawn for the apps, and one accent, gold in
+Leaf. The pages keep their reading tone. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Install
 
@@ -105,13 +104,15 @@ src/
   pdf/          PDFium: loading, opening, rendering, text, background render worker
   viewer/       viewer state and behaviour, one file per concern
                 (keys.rs: actions, key bindings, the shortcut list)
-  ui/           drawing, one file per window region, plus the house widgets,
-                text input, menus and scroll bars
-  theme.rs      colors, fonts and sizes
+  ui/           drawing, one file per window region, plus the text input and
+                scroll bars
+  family/       shared with Still and Reel: the look, the widgets, Settings, updates
+  theme.rs      the shared look, plus the tints over the pages
   settings.rs   state remembered between runs
   assets.rs     icons and fonts compiled into the binary
-assets/icons/   the interface icons, drawn for Leaf
-assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses
+assets/icons/   the interface icons, the same in Still and Reel
+assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses, for
+                macOS and Linux (on Windows Leaf uses the system's fonts)
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
                 used on macOS). icon-512.png is the same icon as a PNG, for

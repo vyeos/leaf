@@ -1,9 +1,10 @@
 //! Page geometry. Everything here is plain arithmetic in logical pixels, which
 //! keeps it testable and keeps the drawing code free of layout maths.
 
-use super::{OpenDocument, PdfViewer, ViewMode};
+use super::{OpenDocument, PdfViewer, ViewMode, ZoomMode};
+use crate::family::kit::{BAR_H, ISLAND_GAP, ISLAND_H, TITLEBAR_H};
 use crate::pdf::PageSize;
-use crate::theme::size;
+use crate::theme::{self, size};
 use gpui::{Pixels, Window};
 
 /// Logical pixels per PDF point at 100% zoom (96 dpi screen / 72 pt per inch),
@@ -13,6 +14,8 @@ pub const PX_PER_PT: f32 = 96.0 / 72.0;
 pub const PAGE_GAP: f32 = 16.0;
 /// Space between the pages and the edge of the view.
 pub const PAGE_PADDING: f32 = 24.0;
+/// Between islands.
+pub const ISLANDS_APART: f32 = 8.0;
 
 /// Thumbnail card geometry (sidebar).
 pub const THUMB_PAD: f32 = 6.0;
@@ -21,6 +24,80 @@ pub const THUMB_SIDE_INSET: f32 = 10.0;
 /// Thumbnail renders are rounded up to a multiple of this many device pixels,
 /// so resizing the sidebar re-renders only when it grows past a step.
 pub const THUMB_RENDER_STEP: f32 = 40.0;
+
+/// What stands around and over the pages in the frame being built. The page
+/// area is worked out from this, not from the last frame's layout, so toggling
+/// the sidebar or the theme's bars re-fits the pages in the same frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Frame {
+    pub window: (f32, f32),
+    /// The sidebar's width; 0 when it is closed.
+    pub sidebar: f32,
+    /// The controls float on islands; otherwise they are one bar.
+    pub islands: bool,
+    pub fullscreen: bool,
+    /// The find bar is open.
+    pub find: bool,
+    /// There are controls: a document is open.
+    pub controls: bool,
+    /// How much taller the controls are than one row, where they wrap.
+    pub extra_rows: f32,
+}
+
+impl Frame {
+    /// Width and height of the page area. Islands take no room from it, and in
+    /// full screen nothing but the sidebar does.
+    pub fn page_area(&self) -> (f32, f32) {
+        let w = self.window.0 - self.sidebar;
+        let mut h = self.window.1;
+        if !self.fullscreen {
+            h -= TITLEBAR_H;
+            if !self.islands {
+                h -= if self.find { size::HEADER_H } else { 0.0 };
+                h -= if self.controls { BAR_H + self.extra_rows } else { 0.0 };
+            }
+        }
+        (w.max(100.0), h.max(100.0))
+    }
+
+    /// How much of the page area's bottom the controls float over.
+    pub fn controls_cover(&self) -> f32 {
+        match (self.controls, self.islands) {
+            (false, _) => 0.0,
+            (true, true) => ISLAND_H + ISLAND_GAP * 2.0 + self.extra_rows,
+            (true, false) if self.fullscreen => BAR_H + self.extra_rows,
+            (true, false) => 0.0,
+        }
+    }
+
+    /// Space under the last page, so it can be scrolled clear of the controls.
+    /// In full screen they fade, so a page fitted whole takes their room too.
+    pub fn below_pages(&self, fit_page: bool) -> f32 {
+        if self.fullscreen && fit_page { PAGE_PADDING } else { self.controls_cover().max(PAGE_PADDING) }
+    }
+
+    /// From the page area's top to the find bar, where it floats: below the
+    /// tabs, which float too in full screen.
+    pub fn find_top(&self) -> f32 {
+        match (self.islands, self.fullscreen) {
+            (true, false) => ISLAND_GAP,
+            (true, true) => ISLAND_GAP + ISLAND_H + ISLANDS_APART,
+            (false, true) => TITLEBAR_H,
+            (false, false) => 0.0,
+        }
+    }
+
+    /// How much of the page area's top the open find bar and what is above it
+    /// float over.
+    pub fn find_cover(&self) -> f32 {
+        match (self.find, self.islands) {
+            (false, _) => 0.0,
+            (true, true) => self.find_top() + ISLAND_H,
+            (true, false) if self.fullscreen => self.find_top() + size::HEADER_H,
+            (true, false) => 0.0,
+        }
+    }
+}
 
 /// One page's position inside the scrollable content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,12 +118,14 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// `below`: the space under the last page ([`Frame::below_pages`]).
     pub fn compute(
         sizes: &[PageSize],
         zoom: f32,
         mode: ViewMode,
         current_page: usize,
         viewport_w: f32,
+        below: f32,
     ) -> Self {
         if sizes.is_empty() {
             return Self::default();
@@ -82,7 +161,7 @@ impl Layout {
             }
             y += row_h + PAGE_GAP;
         }
-        let content_h = y - PAGE_GAP + PAGE_PADDING;
+        let content_h = y - PAGE_GAP + below;
 
         Self {
             slots,
@@ -112,22 +191,29 @@ impl Layout {
 }
 
 impl PdfViewer {
-    /// Size of the page area for the frame being built. Worked out from the
-    /// window and the chrome around it, not from the last frame's layout, so
-    /// toggling or resizing the sidebar re-fits the pages in the same frame.
+    /// Size of the page area for the frame being built (see [`Frame`]).
     pub(crate) fn viewport_size(&self) -> (f32, f32) {
-        self.viewport
+        self.frame.page_area()
     }
 
-    pub(crate) fn update_viewport(&mut self, window: &Window) {
+    pub(crate) fn update_frame(&mut self, window: &Window) {
         let win = window.viewport_size();
-        let sidebar = if self.sidebar_open && self.doc.is_some() { self.sidebar_width } else { 0.0 };
-        let w = f32::from(win.width) - sidebar;
-        let find_bar = if self.search_open { size::HEADER_H } else { 0.0 };
-        // The title bar is hidden in full screen.
-        let title_bar = if window.is_fullscreen() { 0.0 } else { size::TITLEBAR_H };
-        let h = f32::from(win.height) - title_bar - size::CONTROL_BAR_H - find_bar;
-        self.viewport = (w.max(100.0), h.max(100.0));
+        let window_w = f32::from(win.width);
+        self.frame = Frame {
+            window: (window_w, win.height.into()),
+            sidebar: if self.sidebar_open && self.doc.is_some() { self.sidebar_shown_width(window_w) } else { 0.0 },
+            islands: theme::islands(),
+            fullscreen: window.is_fullscreen(),
+            find: self.search_open && self.doc.is_some(),
+            controls: self.doc.is_some(),
+            extra_rows: self.frame.extra_rows,
+        };
+    }
+
+    /// The sidebar's width in a window this wide: what it was dragged to, as
+    /// long as the pages keep enough room.
+    fn sidebar_shown_width(&self, window_w: f32) -> f32 {
+        self.sidebar_width.min(window_w - size::PAGES_MIN_W).max(size::SIDEBAR_MIN_W)
     }
 
     pub(crate) fn layout(&self) -> Layout {
@@ -135,12 +221,13 @@ impl PdfViewer {
             return Layout::default();
         };
         let (vw, _) = self.viewport_size();
-        Layout::compute(&doc.page_sizes, self.zoom, self.view_mode, self.current_page, vw)
+        let below = self.frame.below_pages(self.zoom_mode == ZoomMode::FitPage);
+        Layout::compute(&doc.page_sizes, self.zoom, self.view_mode, self.current_page, vw, below)
     }
 
     /// Width of a thumbnail image in the sidebar.
     pub(crate) fn thumb_width(&self) -> f32 {
-        (self.sidebar_width - THUMB_SIDE_INSET * 2.0 - THUMB_PAD * 2.0).max(60.0)
+        (self.sidebar_shown_width(self.frame.window.0) - THUMB_SIDE_INSET * 2.0 - THUMB_PAD * 2.0).max(60.0)
     }
 
     /// Width in device pixels to render thumbnails at: the sidebar's, rounded
@@ -220,7 +307,7 @@ mod tests {
 
     #[test]
     fn continuous_stacks_and_centers() {
-        let l = Layout::compute(&sizes(3), 1.0, ViewMode::Continuous, 0, 2000.0);
+        let l = Layout::compute(&sizes(3), 1.0, ViewMode::Continuous, 0, 2000.0, PAGE_PADDING);
         assert_eq!(l.slots.len(), 3);
         let w = 600.0 * PX_PER_PT;
         assert!((l.slots[0].x - (2000.0 - w) / 2.0).abs() < 0.01);
@@ -230,7 +317,7 @@ mod tests {
 
     #[test]
     fn two_page_pairs_side_by_side() {
-        let l = Layout::compute(&sizes(3), 1.0, ViewMode::TwoPage, 0, 100.0);
+        let l = Layout::compute(&sizes(3), 1.0, ViewMode::TwoPage, 0, 100.0, PAGE_PADDING);
         assert_eq!(l.slots[0].y, l.slots[1].y);
         assert!(l.slots[1].x > l.slots[0].x);
         assert!(l.slots[2].y > l.slots[0].y);
@@ -238,8 +325,63 @@ mod tests {
 
     #[test]
     fn single_page_shows_only_current() {
-        let l = Layout::compute(&sizes(5), 1.0, ViewMode::SinglePage, 3, 100.0);
+        let l = Layout::compute(&sizes(5), 1.0, ViewMode::SinglePage, 3, 100.0, PAGE_PADDING);
         assert_eq!(l.slots.len(), 1);
         assert_eq!(l.slots[0].index, 3);
+    }
+
+    const READING: Frame = Frame {
+        window: (1200.0, 720.0),
+        sidebar: 220.0,
+        islands: true,
+        fullscreen: false,
+        find: false,
+        controls: true,
+        extra_rows: 0.0,
+    };
+
+    #[test]
+    fn islands_float_and_one_bar_takes_room() {
+        assert_eq!(READING.page_area(), (980.0, 720.0 - TITLEBAR_H));
+        let bar = Frame { islands: false, ..READING };
+        assert_eq!(bar.page_area(), (980.0, 720.0 - TITLEBAR_H - BAR_H));
+        assert_eq!(bar.controls_cover(), 0.0);
+        // Nothing open: no controls.
+        assert_eq!(Frame { controls: false, ..bar }.page_area().1, 720.0 - TITLEBAR_H);
+        // A second row of controls.
+        assert_eq!(Frame { extra_rows: 45.0, ..bar }.page_area().1, bar.page_area().1 - 45.0);
+        assert_eq!(Frame { extra_rows: 50.0, ..READING }.controls_cover(), READING.controls_cover() + 50.0);
+    }
+
+    #[test]
+    fn the_find_bar_takes_room_only_with_one_bar() {
+        let find = Frame { find: true, ..READING };
+        assert_eq!(find.page_area(), READING.page_area());
+        assert_eq!(find.find_cover(), ISLAND_GAP + ISLAND_H);
+        let bar = Frame { islands: false, ..find };
+        assert_eq!(bar.page_area().1, 720.0 - TITLEBAR_H - BAR_H - size::HEADER_H);
+        assert_eq!(bar.find_cover(), 0.0);
+    }
+
+    #[test]
+    fn full_screen_gives_the_pages_everything_but_the_sidebar() {
+        for islands in [true, false] {
+            let full = Frame { fullscreen: true, find: true, islands, ..READING };
+            assert_eq!(full.page_area(), (980.0, 720.0));
+            assert!(full.find_cover() > full.find_top());
+            // Fitted whole, a page takes the room of the controls, which fade.
+            assert_eq!(full.below_pages(true), PAGE_PADDING);
+            assert!(full.below_pages(false) > PAGE_PADDING);
+        }
+    }
+
+    #[test]
+    fn the_last_page_scrolls_clear_of_the_islands() {
+        let below = READING.below_pages(false);
+        let l = Layout::compute(&sizes(3), 1.0, ViewMode::Continuous, 0, 980.0, below);
+        let (_, vh) = READING.page_area();
+        let last = l.slots[2];
+        let bottom_on_screen = last.y + last.h - (l.content_h - vh);
+        assert_eq!(bottom_on_screen, vh - READING.controls_cover());
     }
 }

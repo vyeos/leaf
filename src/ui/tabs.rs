@@ -4,32 +4,58 @@
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{path_tip, tip};
-use crate::theme;
+use super::text::{Face, cut_to_width, text_width};
+use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, path_tip, popover, tip};
+use crate::family::panel::update_button;
+use crate::theme::{self, r};
 use crate::viewer::keys::keys;
-use super::info;
 use crate::viewer::{DraggedTab, MenuKind, PdfViewer};
 
-const TAB_H: f32 = 26.;
-const TAB_MIN_W: f32 = 90.;
-const TAB_MAX_W: f32 = 200.;
+const TAB_H: f32 = 30.;
+const TAB_MIN_W: f32 = 104.;
+const TAB_MAX_W: f32 = 220.;
+/// Around a tab's name: the padding, the close button and, on the active tab,
+/// the chevron, with the gaps between.
+const TAB_AROUND: f32 = 41.;
+const CHEVRON: f32 = 17.;
+const TAB_GAP: f32 = 2.;
+/// The title bar without the tabs: the sidebar's toggle and the new-tab
+/// button, the app's actions, the window's own buttons, and a stretch left
+/// empty to drag the window by.
+const AROUND_TABS: f32 = 8. + 66. + 40. + 112. + 138.;
+/// The update button, while there is one.
+const UPDATE_W: f32 = 150.;
+
+/// What an empty tab is called.
+const NEW_TAB: &str = "New tab";
+
+/// `widths`, the widest cut back until they fit in `room` or reach `min`.
+fn shrink_to_fit(widths: &[f32], room: f32, min: f32) -> Vec<f32> {
+    let mut sorted = widths.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    // The widest any tab may be: the narrow ones keep their width, the rest share.
+    let mut left = room;
+    let mut widest = f32::INFINITY;
+    for (i, &w) in sorted.iter().enumerate() {
+        let share = left / (sorted.len() - i) as f32;
+        if w > share {
+            widest = share.floor().max(min);
+            break;
+        }
+        left -= w;
+    }
+    widths.iter().map(|w| w.min(widest)).collect()
+}
 
 /// What follows the pointer while a tab is dragged.
 pub fn tab_drag_preview(title: SharedString) -> impl IntoElement {
-    div()
+    kit::surface()
         .h(px(TAB_H))
         .max_w(px(TAB_MAX_W))
         .px(px(10.))
-        .flex()
-        .items_center()
-        .rounded(px(3.))
-        .bg(theme::elevated())
-        .border_1()
-        .border_color(theme::border_strong())
-        .shadow(theme::float_shadow())
-        .font_family(theme::UI_FONT)
-        .text_size(px(theme::UI_SIZE))
-        .text_color(theme::text())
+        .justify_center()
+        .rounded(r(9.))
+        .font_weight(FontWeight::MEDIUM)
         .child(div().min_w_0().truncate().child(title))
 }
 
@@ -57,54 +83,62 @@ impl PdfViewer {
         })
     }
 
-    /// The row of tabs, and a button to open another.
-    pub(crate) fn render_tab_strip(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs: Vec<_> = (0..self.tabs.len()).map(|i| self.render_tab(i, window, cx)).collect();
+    /// The row of tabs. They shrink to [`TAB_MIN_W`], then the row scrolls,
+    /// with the active one kept in view.
+    pub(crate) fn render_tabs(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let in_view = (self.active_tab, self.tabs.len(), self.frame.window.0 as i32);
+        if self.tab_in_view != in_view {
+            self.tab_in_view = in_view;
+            self.tabs_scroll.scroll_to_item(self.active_tab);
+            // Once more when the row has its new width: this time it goes by the last one.
+            let (scroll, active, view) = (self.tabs_scroll.clone(), self.active_tab, cx.entity_id());
+            window.on_next_frame(move |_, cx| {
+                scroll.scroll_to_item(active);
+                cx.notify(view);
+            });
+        }
+        let widths = self.tab_widths(window, cx);
+        let tabs: Vec<_> = widths.into_iter().enumerate().map(|(i, w)| self.render_tab(i, w, window, cx)).collect();
         div()
             .id("tabs")
             .flex()
             .items_center()
-            .gap(px(2.))
+            .gap(px(TAB_GAP))
             .min_w_0()
-            .flex_1()
-            .overflow_x_hidden()
+            .overflow_x_scroll()
+            .track_scroll(&self.tabs_scroll)
             .children(tabs)
-            .child(
-                div()
-                    .id("tab-new")
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(24.))
-                    .rounded(px(3.))
-                    .occlude()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::hover()))
-                    .tooltip(tip("Open a PDF in a new tab", Some(&keys("Ctrl T"))))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx)))
-                    .child(svg().path("icons/plus.svg").size(px(14.)).text_color(theme::text_muted())),
-            )
-            // Let go past the last tab: move it to the end.
-            .on_drop(cx.listener(move |this, drag: &DraggedTab, window, cx| {
-                this.dragging_tab = None;
-                if drag.window == window.window_handle() {
-                    this.reorder_tab(drag.tab_id, usize::MAX, cx);
-                }
-                cx.notify();
-            }))
     }
 
-    fn render_tab(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Every tab as wide as its name, within bounds; with too many for the
+    /// title bar, the widest give way first.
+    fn tab_widths(&self, window: &Window, cx: &App) -> Vec<f32> {
+        let name_w = |i: usize| {
+            let name = self.tab_title(i).unwrap_or_else(|| NEW_TAB.into());
+            text_width(window, &name, &Face::ui(FontWeight::MEDIUM)) + 1. + self.around_name(i)
+        };
+        let names: Vec<f32> = (0..self.tabs.len()).map(|i| name_w(i).ceil().clamp(TAB_MIN_W, TAB_MAX_W)).collect();
+        let update = if update_button(&self.family, cx).is_some() { UPDATE_W } else { 0. };
+        let room = if self.frame.fullscreen { self.frame.page_area().0 } else { self.frame.window.0 };
+        shrink_to_fit(&names, room - AROUND_TABS - update - TAB_GAP * names.len() as f32, TAB_MIN_W)
+    }
+
+    fn around_name(&self, index: usize) -> f32 {
+        let has_info = index == self.active_tab && self.tab_path(index).is_some();
+        TAB_AROUND + if has_info { CHEVRON } else { 0. }
+    }
+
+    fn render_tab(&self, index: usize, width: f32, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = self.tabs[index].id;
         let active = index == self.active_tab;
-        let title = self.tab_title(index).unwrap_or_else(|| "New tab".into());
+        let title = self.tab_title(index).unwrap_or_else(|| NEW_TAB.into());
         let file = self.tab_path(index);
         let path = self.tab_path(index).map(|p| p.display().to_string());
         // The active tab is the file's name: a click on it opens the file's info.
         let has_info = active && file.is_some();
         let info_open = has_info && self.open_menu == Some(MenuKind::Info);
         let group = SharedString::from(format!("tab-{id}"));
+        let title = cut_to_width(window, &title, &Face::ui(FontWeight::MEDIUM), width - self.around_name(index));
 
         let close = div()
             .id(("tab-close", id))
@@ -112,8 +146,8 @@ impl PdfViewer {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(18.))
-            .rounded(px(2.))
+            .size(px(20.))
+            .rounded(r(6.))
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover()))
             // Shown on the active tab and on hover, so the row stays quiet.
@@ -126,44 +160,39 @@ impl PdfViewer {
                     this.close_tab(i, window, cx);
                 }
             }))
-            .child(svg().path("icons/close.svg").size(px(12.)).text_color(theme::text_muted()));
+            .child(icon("close", 12., theme::text_muted()));
 
         let tab = div()
             .id(("tab", id))
             .group(group)
             .relative()
             .flex_none()
-            .flex_shrink()
-            .min_w(px(TAB_MIN_W))
-            .max_w(px(TAB_MAX_W))
+            .w(px(width))
             .h(px(TAB_H))
-            .pl(px(10.))
-            .pr(px(4.))
+            .pl(px(11.))
+            .pr(px(5.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .rounded(px(3.))
-            .border_1()
+            .gap(px(5.))
+            .rounded(r(9.))
             .occlude()
             .cursor_pointer()
             // The dragged tab leaves a faint copy where it will land.
             .when(self.dragging_tab == Some(id), |d| d.opacity(0.35))
             .map(|d| {
                 if active {
-                    d.bg(theme::stage()).border_color(theme::border()).text_color(theme::text())
+                    d.bg(theme::active()).text_color(if has_info { theme::text() } else { theme::text_muted() })
                 } else {
-                    d.border_color(gpui::transparent_black())
-                        .text_color(theme::text_muted())
-                        .hover(|s| s.bg(theme::hover()).text_color(theme::text()))
+                    d.text_color(theme::text_muted()).hover(|s| s.bg(theme::hover()).text_color(theme::text()))
                 }
             })
-            .when(info_open, |d| d.bg(theme::active()))
-            .child(div().flex_1().min_w_0().truncate().child(title))
+            .child(div().flex_1().whitespace_nowrap().font_weight(FontWeight::MEDIUM).child(title))
             .when(has_info, |d| {
-                d.child(svg().flex_none().path("icons/down.svg").size(px(12.)).text_color(theme::text_faint()))
+                d.child(icon("down", 12., if info_open { theme::accent() } else { theme::text_faint() }))
             })
             .child(close)
             .map(|d| match path {
+                Some(_) if info_open => d,
                 Some(_) if has_info => d.tooltip(tip("File info", None)),
                 Some(path) => d.tooltip(path_tip(path)),
                 None => d,
@@ -222,16 +251,34 @@ impl PdfViewer {
     /// The active tab's file: full path, details, Copy path, Show in folder.
     fn render_file_info(&self, path: std::path::PathBuf, cx: &mut Context<Self>) -> impl IntoElement {
         let full = path.to_string_lossy().into_owned();
-        info::popover(
-            info::panel(&full, self.details())
-                .child(info::row("info-copy", "Copy path").on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
-                    this.close_menu(cx);
-                })))
-                .child(info::row("info-show", info::SHOW_IN_FOLDER).on_click(cx.listener(move |this, _, _, cx| {
+        let panel = info_panel(&full, self.details())
+            .child(menu_row("info-copy", "Copy path", None, true, None).on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+                this.close_menu(cx);
+            })))
+            .child(menu_row("info-show", SHOW_IN_FOLDER, None, true, None).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
                     cx.reveal_path(&path);
                     this.close_menu(cx);
-                }))),
-        )
+                },
+            )));
+        popover(Corner::BottomLeft, Corner::TopLeft, panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shrink_to_fit;
+
+    #[test]
+    fn wide_tabs_give_way_first() {
+        assert_eq!(shrink_to_fit(&[100., 200., 150.], 500., 90.), [100., 200., 150.]);
+        assert_eq!(shrink_to_fit(&[100., 200., 150.], 400., 90.), [100., 150., 150.]);
+        assert_eq!(shrink_to_fit(&[100., 200., 150.], 320., 90.), [100., 110., 110.]);
+        // Not past the least: then the row scrolls.
+        assert_eq!(shrink_to_fit(&[100., 200., 150.], 100., 90.), [90., 90., 90.]);
+        assert!(shrink_to_fit(&[], 100., 90.).is_empty());
     }
 }

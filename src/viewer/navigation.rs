@@ -83,6 +83,12 @@ impl PdfViewer {
         self.jump_to_page(next, window, cx);
     }
 
+    /// How far Space scrolls: what can be seen of the pages, less a few lines.
+    pub(crate) fn screenful(&self) -> f32 {
+        let (_, vh) = self.viewport_size();
+        (vh - self.frame.controls_cover()).max(100.0) * 0.85
+    }
+
     /// Scrolls by a number of pixels; in single-page mode, running off the
     /// end of a page moves to the next one.
     pub(crate) fn scroll_by(&mut self, dy: f32, window: &mut Window, cx: &mut Context<Self>) {

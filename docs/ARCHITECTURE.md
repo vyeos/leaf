@@ -12,18 +12,20 @@ reader: PDFium, its render worker, and rendering at fixed zoom levels.
 | Engine runs on | One worker thread for page images (PDFium isn't thread-safe); text and search on the UI thread, under the same lock |
 | Work per file | Render pages on demand, per zoom level, plus thumbnails |
 | What reaches the GPU | One BGRA image per visible page and zoom level, and one per thumbnail |
-| UI library | Plain GPUI |
+| UI library | Plain GPUI, the shared widgets |
 | Code layout | `pdf/` engine, `viewer/` by concern, `ui/` by region |
 
 ## Stack
 
 - **Rust 2024 edition, GPUI `0.2.2`** from crates.io, and no component
-  library. The pieces a kit would give (text input, menus, scroll bars,
-  buttons, notifications) are small house versions in `src/ui/`.
+  library. The pieces a kit would give are the house's own: buttons, menus,
+  dialogs and the rest in `src/family/kit.rs`, shared with Still and Reel; the
+  text input and the scroll bars, which only Leaf needs, in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
   for PDFium, `rfd` for the native open and save dialogs (with
-  `raw-window-handle` to parent them to the window), and
+  `raw-window-handle` to parent them to the window, and to ask Windows for the
+  window's material), and
   `unicode-segmentation` for the text input's cursor movement.
 - **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
   document, render a page to an image, extract characters and text, search,
@@ -43,10 +45,11 @@ src/
     worker.rs       the render thread, its request list and wake-up signal
   viewer/         state and behaviour, each file adding methods to the view
     mod.rs          the state struct and its types
-    keys.rs         actions, key bindings, the shortcut list for `?`, the page box
+    chrome.rs       full screen: the controls fading, pointer moves and releases
+    keys.rs         actions, key bindings, the shortcut list for Settings, the page field
     document.rs     opening, passwords, errors, save a copy, properties
     rendering.rs    zoom levels, the image caches, what to ask the worker for
-    layout.rs       where every page and thumbnail sits; the viewport
+    layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
     navigation.rs   pages, scrolling, the sidebar
     zoom.rs         zoom modes and steps, zooming at the pointer
     search.rs       the find bar's behaviour
@@ -55,20 +58,19 @@ src/
     tabs.rs         tabs: switching (parking the others' state), closing, reordering, moving between windows
   ui/             drawing, one file per window region
     mod.rs          `impl Render`, per-frame bookkeeping
-    titlebar.rs     the title bar and caption buttons
-    tabs.rs         the tab row (always shown), live reordering while dragging, the dragged tab
-    bars.rs         the control bar and its menus
+    titlebar.rs     the title bar, and what it holds over the pages in full screen
+    tabs.rs         the tabs (always shown), live reordering while dragging, the dragged tab
+    bars.rs         the controls (pages, zoom, view) and their menus
     sidebar.rs      thumbnails and the outline
     document_view.rs the pages, their highlights and scroll bars
     find_bar.rs     the find bar
     stage.rs        the empty and error states
-    help.rs         the `?` shortcuts panel
-    overlays.rs     dialogs: properties, password
-    widgets.rs      the building blocks from DESIGN.md
+    overlays.rs     dialogs: properties, password; Settings
     input.rs        the text input (GPUI's example, ported)
-    menu.rs         menu panels and rows
     scrollbar.rs    the scroll bars
-  theme.rs        colors, fonts and sizes
+    text.rs         measuring a line of text and cutting it short
+  family/         shared with Still and Reel: the look, the widgets, Settings, updates
+  theme.rs        the shared look, plus the tints over the pages and Leaf's sizes
   platform.rs     app id, macOS menu and Dock icon, file URLs to paths
   settings.rs     remembered state: recent files, per-document page and zoom (one global for all windows)
   assets.rs       icons and fonts compiled into the binary
@@ -193,6 +195,27 @@ The house rules, as Leaf keeps them:
     the viewport absolutely, from a layout computed once per zoom and view
     mode (`viewer/layout.rs`); the thumbnail list does the same with spacers.
 
+## What surrounds the pages
+
+`Frame` (`viewer/layout.rs`) is everything the page area depends on: the window,
+the sidebar, islands or one bar, full screen, the find bar, and whether the
+controls wrap. It is made anew for every frame, before the pages are laid out,
+from the window and the state rather than from the last frame's layout. So
+toggling the sidebar or changing `bars` in the theme file re-fits the pages in
+the same frame, around what is at the top of the view.
+
+Everything that floats is a sibling of the reading area, in a box as wide as
+the pages, so it stays clear of the sidebar, and typing in the page field or the
+find bar never reaches the reading area's keys.
+
+Only layout knows when the controls wrap onto another row. The controls report
+their height as they are laid out (`measure_controls` in `ui/bars.rs`), and a
+change asks for one more frame.
+
+Pointer moves and releases are watched on the window (`watch_pointer` in
+`ui/mod.rs`), not on an element: the islands take the pointer, and a selection
+or a scroll bar dragged across one must keep going.
+
 ## Threads and messages
 
 | Need | Use |
@@ -207,29 +230,30 @@ The house rules, as Leaf keeps them:
 
 ## Shared code: `src/family`
 
-Themes, updates and the Settings panel are the same in Still, Reel and Leaf.
+The look, the widgets, Settings and updates are the same in Still, Reel and Leaf.
 They live in `src/family/`, a folder copied, not linked, between the three
 repositories so each one still builds on its own. Change it in one app and
 copy the folder to the other two; nothing in it names the app, which passes
 itself in as `family::AppInfo` (`main.rs`).
 
-- `palette.rs`: the colors a theme sets, the built-in themes, the `.theme`
-  format, and `Look`, the colors the UI draws with. `theme.rs` reads the
-  current `Look` from a thread-local on every call, so a theme change is a
-  `set_look` plus a redraw.
-- `themes.rs`: the shared folder (`%APPDATA%\vyeos`,
-  `~/Library/Application Support/vyeos`, `~/.config/vyeos`), with saved
-  themes in `themes/`, the all-apps choice in `theme.txt` and each app's own
-  in `apps/<app>.txt`. Files are written through a rename, and a timer
-  compares their timestamps, so a theme picked in one app reaches the others
-  within a couple of seconds.
+- `file.rs`: `theme.toml` in the shared folder (`%APPDATA%\vyeos`,
+  `~/Library/Application Support/vyeos`, `~/.config/vyeos`): a `[look]`
+  section for every app and one per app on top. Settings changes single lines
+  and keeps the rest of the file, comments too.
+- `look.rs`: every color, the corners, the fonts, the text size and the
+  window's material, worked out from that file. Drawing code reads them from a
+  thread-local on every call (through `theme.rs`), so a change is a `set` plus
+  a redraw.
+- `kit.rs`: the widgets: title bar, dock, buttons, menus, dialogs, tooltips,
+  messages, the empty and error screens.
+- `panel.rs`: the Settings window (Look, Shortcuts, Updates) and the title
+  bar's update button. It owns the theme and looks at the file's timestamp on
+  a timer, so a change made by hand or in another app shows within two seconds.
 - `update.rs`: release checks, downloads and installs (see RELEASE.md).
-- `panel.rs`: the Settings panel (a GPUI view the app shows like its
-  shortcuts panel) and the title bar's update button. It draws with plain
-  GPUI and `theme::*`, not the app's widgets, so it stays the same code.
-  Leaf makes one `FamilySettings` entity for the whole app (the
-  `SharedFamily` global in `viewer/mod.rs`) and every window subscribes to
-  it, so a second window doesn't start its own update checks.
+
+Leaf makes one `Settings` entity for the whole app (the `SharedFamily` global in
+`viewer/mod.rs`) and every window subscribes to it, so a second window doesn't
+start its own update checks.
 
 ## Platform pieces
 
@@ -286,7 +310,8 @@ worker ends the app rather than leaving it without page images.
 
 - **Unit tests for everything without a window:** rendering a page through
   PDFium (`pdf/render.rs`, which needs the library, see `LEAF_PDFIUM_DIR`),
-  the page layout and the visible range, settings round trips, file URLs,
+  the page layout, what the islands and the bar cover, how tabs shrink,
+  settings round trips, file URLs,
   the scroll bar geometry, the password mask's offsets, and the icon rules.
 - CI runs `cargo build --locked` and `cargo test --locked --bins` on Windows,
   Linux and macOS for every push and pull request, with PDFium downloaded

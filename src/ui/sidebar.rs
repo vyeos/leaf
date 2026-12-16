@@ -4,23 +4,29 @@
 use gpui::{prelude::*, *};
 
 use super::scrollbar::{ScrollTarget, scrollbar};
-use super::widgets::{label, mono_beside_text};
-use crate::theme::{self, MONO_FONT, size};
+use super::text::{Face, cut_to_width};
+use crate::family::kit::{icon, mono, segment, segments};
+use crate::theme::{self, fs, r, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
     layout::{THUMB_GAP, THUMB_PAD, THUMB_SIDE_INSET},
 };
 
+/// The outline's rows, and the space around and inside them.
+const ROW_H: f32 = 32.;
+const ROW_GAP: f32 = 2.;
+const ROW_PAD: f32 = 10.;
+const LIST_PAD: f32 = 10.;
+
 impl PdfViewer {
-    pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .relative()
-            .w(px(self.sidebar_width))
+            .w(px(self.frame.sidebar))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .bg(theme::chrome())
             .border_r_1()
             .border_color(theme::border())
             // A press in the sidebar gives the keys back to the pages, so the
@@ -29,40 +35,24 @@ impl PdfViewer {
             .child(self.render_sidebar_tabs(cx))
             .child(match self.sidebar_tab {
                 SidebarTab::Thumbnails => self.render_thumbnails(cx).into_any_element(),
-                SidebarTab::Outline => self.render_outline(cx).into_any_element(),
+                SidebarTab::Outline => self.render_outline(window, cx).into_any_element(),
             })
             .child(self.render_resize_handle(cx))
     }
 
-    /// Pages / Outline as small tracked labels; the current tab is marked by an
-    /// accent rule under it.
     fn render_sidebar_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.sidebar_tab;
         let tab = |id: &'static str, name: &'static str, which: SidebarTab| {
-            let active = which == current;
-            div()
-                .id(id)
-                .h_full()
-                .flex()
-                .items_center()
-                .px(px(12.))
-                .border_b_1()
-                .border_color(if active { theme::accent() } else { gpui::transparent_black() })
-                .text_color(if active { theme::text() } else { theme::text_muted() })
-                .when(!active, |el| {
-                    el.cursor_pointer().hover(|s| s.text_color(theme::text())).active(|s| s.bg(theme::active()))
-                })
+            segment(id, name, which == current)
+                .flex_1()
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_tab(which, cx)))
-                .child(label(name))
         };
-        div()
-            .flex_none()
-            .h(px(size::HEADER_H))
-            .flex()
-            .border_b_1()
-            .border_color(theme::border())
-            .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails))
-            .child(tab("tab-outline", "Outline", SidebarTab::Outline))
+        div().flex_none().h(px(size::HEADER_H)).px(px(10.)).flex().items_center().child(
+            segments()
+                .flex_1()
+                .child(tab("tab-pages", "Pages", SidebarTab::Thumbnails))
+                .child(tab("tab-outline", "Outline", SidebarTab::Outline)),
+        )
     }
 
     fn render_thumbnails(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -96,10 +86,9 @@ impl PdfViewer {
                 .h(px(img_h + THUMB_PAD * 2.0))
                 .mb(px(THUMB_GAP))
                 .p(px(THUMB_PAD - 2.0))
-                .rounded(px(2.))
+                .rounded(r(10.))
                 .border_2()
                 .border_color(if is_current { theme::accent() } else { gpui::transparent_black() })
-                .when(is_current, |el| el.bg(theme::accent_subtle()))
                 .when(!is_current, |el| el.hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.jump_to_page(i, window, cx)))
@@ -109,42 +98,43 @@ impl PdfViewer {
                         .w(px(thumb_w))
                         .h(px(img_h))
                         .mx_auto()
-                        .overflow_hidden()
+                        .rounded(r(5.))
                         .bg(rgb(paper))
-                        .when_some(image, |el, image| el.child(img(image).size_full()))
+                        .when_some(image, |el, image| el.child(img(image).size_full().rounded(r(5.))))
                         // Page number, bottom-right.
                         .child(
-                            div()
+                            mono(11.)
                                 .absolute()
-                                .bottom(px(4.))
-                                .right(px(4.))
-                                .px(px(5.))
-                                .rounded(px(2.))
-                                .font_family(MONO_FONT)
-                                .text_size(px(11.))
-                                .when(is_current, |el| el.bg(theme::accent()).text_color(theme::on_accent()))
-                                .when(!is_current, |el| el.bg(theme::scrim()).text_color(theme::text()))
+                                .bottom(px(5.))
+                                .right(px(5.))
+                                .px(px(6.))
+                                .rounded(r(5.))
+                                .map(|el| {
+                                    if is_current {
+                                        el.bg(theme::accent()).text_color(theme::on_accent())
+                                    } else {
+                                        el.bg(theme::badge()).text_color(gpui::white())
+                                    }
+                                })
                                 .child((i + 1).to_string()),
                         )
                         // Search hits on this page, top-right: a magnifier and the
                         // count, so it can't be read as a second page number.
                         .when(matches > 0, |el| {
                             el.child(
-                                div()
+                                mono(11.)
                                     .absolute()
-                                    .top(px(4.))
-                                    .right(px(4.))
-                                    .pl(px(3.))
-                                    .pr(px(5.))
+                                    .top(px(5.))
+                                    .right(px(5.))
+                                    .pl(px(4.))
+                                    .pr(px(6.))
                                     .flex()
                                     .items_center()
                                     .gap(px(3.))
-                                    .rounded(px(2.))
-                                    .bg(theme::scrim())
-                                    .font_family(MONO_FONT)
-                                    .text_size(px(11.))
-                                    .text_color(theme::accent())
-                                    .child(svg().path("icons/search.svg").size(px(11.)).text_color(theme::accent()))
+                                    .rounded(r(5.))
+                                    .bg(theme::badge())
+                                    .text_color(gpui::white())
+                                    .child(icon("search", 11., gpui::white()))
                                     .child(matches.to_string()),
                             )
                         }),
@@ -158,7 +148,7 @@ impl PdfViewer {
             .relative()
             .child(
                 list.px(px(THUMB_SIDE_INSET - 2.0))
-                    .py(px(8.))
+                    .pb(px(8.))
                     .child(div().h(px(top_spacer)))
                     .children(cards)
                     .child(div().h(px(bottom_spacer))),
@@ -166,8 +156,8 @@ impl PdfViewer {
             .children(scrollbar(&self.thumb_scroll_handle, ScrollTarget::Thumbs, Axis::Vertical, false, dragging, cx))
     }
 
-    fn render_outline(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let empty = |text: &'static str| div().flex_1().p(px(12.)).text_color(theme::text_faint()).child(text);
+    fn render_outline(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let empty = |text: &'static str| div().flex_1().px(px(14.)).py(px(8.)).text_color(theme::text_faint()).child(text);
         let Some(doc) = &self.doc else {
             return empty("Open a PDF to see its outline.").into_any_element();
         };
@@ -175,21 +165,34 @@ impl PdfViewer {
             return empty("This document has no outline.").into_any_element();
         }
         let current = self.current_outline_index();
+        // Titles are only fitted to the row where they can be seen.
+        let top = -f32::from(self.outline_scroll_handle.offset().y);
+        let in_view = top - ROW_H..top + self.frame.window.1;
 
         let items = doc.outline.iter().enumerate().map(|(i, item)| {
             let is_current = current == Some(i);
             let page = item.page_index;
+            let indent = item.depth as f32 * 14.;
+            let number_w = page.map_or(0., |p| 8. + (p + 1).to_string().len() as f32 * f32::from(fs(11.)) * 0.6);
+            let title = if in_view.contains(&(i as f32 * (ROW_H + ROW_GAP))) {
+                let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
+                let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
+                cut_to_width(window, &item.title, &Face::ui(weight), width)
+            } else {
+                item.title.clone()
+            };
             div()
                 .id(("outline", i))
                 .flex()
                 .items_center()
+                .flex_none()
                 .gap(px(8.))
-                .h(px(26.))
-                .pr(px(8.))
-                .pl(px(8. + item.depth as f32 * 16.))
-                .rounded(px(2.))
-                .text_color(if is_current { theme::accent() } else { theme::text_muted() })
-                .when(is_current, |el| el.bg(theme::accent_subtle()))
+                .h(px(ROW_H))
+                .pr(px(ROW_PAD))
+                .pl(px(ROW_PAD + indent))
+                .rounded(r(9.))
+                .text_color(if is_current { theme::text() } else { theme::text_muted() })
+                .when(is_current, |el| el.bg(theme::active()).font_weight(FontWeight::MEDIUM))
                 .when(!is_current, |el| el.hover(|s| s.bg(theme::hover()).text_color(theme::text())))
                 .when(page.is_some(), |el| el.cursor_pointer().active(|s| s.bg(theme::active())))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -197,12 +200,12 @@ impl PdfViewer {
                         this.jump_to_page(p, window, cx);
                     }
                 }))
-                .child(div().flex_1().min_w_0().truncate().child(item.title.clone()))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(title))
                 .when_some(page, |el, p| {
                     el.child(
-                        mono_beside_text(11.)
+                        mono(11.)
                             .flex_none()
-                            .text_color(theme::text_faint())
+                            .text_color(if is_current { theme::accent() } else { theme::text_faint() })
                             .child((p + 1).to_string()),
                     )
                 })
@@ -220,9 +223,11 @@ impl PdfViewer {
                     .overflow_y_scroll()
                     .track_scroll(&self.outline_scroll_handle)
                     .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                    .p(px(4.))
+                    .px(px(LIST_PAD))
+                    .pb(px(LIST_PAD))
                     .flex()
                     .flex_col()
+                    .gap(px(ROW_GAP))
                     .children(items),
             )
             .children(scrollbar(&self.outline_scroll_handle, ScrollTarget::Outline, Axis::Vertical, false, dragging, cx))

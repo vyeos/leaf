@@ -1,5 +1,5 @@
 //! Icons compiled into the binary, so Leaf is a single self-contained exe.
-//! The icons are drawn for Leaf in the house hairline style (see docs/DESIGN.md).
+//! The icons are the house set, the same in Still and Reel (see docs/DESIGN.md).
 
 use std::borrow::Cow;
 
@@ -15,12 +15,16 @@ macro_rules! icons {
 }
 
 icons!(
-    "alert", "check", "close", "copy", "down", "folder", "fullscreen", "fullscreen-exit", "info",
-    "keyboard", "lock", "more", "next", "page-text", "plus", "prev", "save", "search", "settings", "sidebar", "up", "view",
+    "alert", "check", "close", "down", "folder", "fullscreen", "fullscreen-exit", "keyboard", "look",
+    "more", "next", "page-text", "plus", "prev", "search", "settings", "sidebar", "up", "update", "view",
     "win-close", "win-max", "win-min", "win-restore", "zoom-in", "zoom-out",
 );
 
 /// Fonts compiled into the binary (SIL Open Font License, see assets/fonts).
+/// Windows brings its own (see `family::look`), so it carries none.
+#[cfg(windows)]
+pub const FONTS: &[&[u8]] = &[];
+#[cfg(not(windows))]
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/BarlowSemiCondensed-Regular.ttf"),
     include_bytes!("../assets/fonts/BarlowSemiCondensed-Medium.ttf"),
@@ -29,22 +33,10 @@ pub const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/AzeretMono-Medium.ttf"),
 ];
 
-macro_rules! marks {
-    ($($size:literal),* $(,)?) => {
-        /// The app icon for the title bar: each size in pixels, and its path.
-        pub const MARKS: &[(u32, &str)] = &[$(($size, concat!("brand/mark-", $size, ".png"))),*];
-        /// The app icon in colour, rendered from `assets/brand` by `build.rs`.
-        const BRAND: &[(&str, &[u8])] = &[
-            (LOGO, include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png"))),
-            $((concat!("brand/mark-", $size, ".png"), include_bytes!(concat!(env!("OUT_DIR"), "/mark-", $size, ".png")))),*
-        ];
-    };
-}
-
-/// The whole app icon, for the empty screen.
+/// The app icon in colour, for the empty screen, rendered from `assets/brand`
+/// by `build.rs`.
 pub const LOGO: &str = "brand/logo.png";
-
-marks!(16, 20, 24, 28, 32, 40, 48);
+const BRAND: &[(&str, &[u8])] = &[(LOGO, include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png")))];
 
 pub struct Assets;
 
@@ -67,23 +59,19 @@ impl AssetSource for Assets {
 mod tests {
     use super::ICONS;
 
-    /// Every icon follows the house rules: a 24 px view box, and (apart from
-    /// the platform-styled caption buttons) a hairline stroke with square caps
-    /// and no fill.
+    /// Every icon follows the house rules: a 24 px view box and, apart from
+    /// the caption buttons and the dots of `more`, round 1.7 strokes.
     #[test]
     fn icons_follow_the_house_rules() {
         for (path, bytes) in ICONS {
             let svg = std::str::from_utf8(bytes).unwrap();
             assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{path}: 24 px view box");
-            if path.contains("/win-") {
+            if path.contains("/win-") || path.ends_with("/more.svg") {
                 continue;
             }
             assert!(svg.contains(r#"fill="none""#), "{path}: no fill");
-            assert!(svg.contains(r#"stroke-linecap="square""#), "{path}: square caps");
-            assert!(
-                svg.contains(r#"stroke-width="1.5""#) || svg.contains(r#"stroke-width="0.5""#),
-                "{path}: 1.5 stroke (0.5 for large decorative icons)"
-            );
+            assert!(svg.contains(r#"stroke-width="1.7""#), "{path}: 1.7 stroke");
+            assert!(svg.contains(r#"stroke-linecap="round""#), "{path}: round caps");
         }
     }
 }

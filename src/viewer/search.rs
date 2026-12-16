@@ -130,8 +130,11 @@ impl PdfViewer {
         let match_w = rect.width * slot.w;
         let match_h = rect.height * slot.h;
 
-        let y = if match_y < sy + 40.0 || match_y + match_h > sy + vh - 40.0 {
-            match_y - vh * 0.3
+        // Clear of what floats over the pages, the find bar itself above all.
+        let top = self.frame.find_cover() + 40.0;
+        let bottom = vh - self.frame.controls_cover().max(40.0);
+        let y = if match_y < sy + top || match_y + match_h > sy + bottom {
+            match_y - (vh * 0.3).max(top)
         } else {
             sy
         };

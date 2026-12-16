@@ -1,303 +1,280 @@
 # Design
 
-How Leaf looks and why. Leaf follows the same house design as
-[Still](https://github.com/vyeos/still/blob/main/docs/DESIGN.md), the image
-viewer, and [Reel](https://github.com/vyeos/reel/blob/main/docs/DESIGN.md),
-the video player. It changes only the parts marked as per-app (the accent
-and the brand mark) and adds what a document needs: the page tones, the
-sidebar and the find bar. This copy describes the rules as Leaf uses them.
+How Leaf looks and why. It follows the house design, the same in
+[Still](https://github.com/vyeos/still), [Reel](https://github.com/vyeos/reel)
+and Leaf: soft panels, thin borders, quiet fills, islands floating over the
+content, and one accent. The first part of this file is what all three share;
+the second, from [Leaf's window](#leafs-window) on, is Leaf's own.
 
 ## Principles
 
-1. **The pages are the interface.** The window is mostly the document.
-   Chrome sits in two thin bars, top and bottom, with an optional sidebar on
-   the left, and the title bar disappears in full screen.
-2. **Small and quiet.** 16 px icons in 30 px hit areas, 14 px text. Nothing
-   competes with the page for attention. One accent color, used sparingly.
-3. **Made, not generated.** No stock icon set, no system font, no default
-   radius, no component library. The fonts are bundled and the icons are
-   drawn for the app.
-4. **Hardware, not web.** Think camera menus and broadcast gear: narrow type,
-   thin lines, square corners, numbers in a mono with a fixed width. No
-   gradients, glows, glass or bouncy motion.
-5. **Everything has a key.** Every action has a shortcut. Tooltips and menu
-   rows name it, and `?` opens the full list. Keys shared with the sibling
-   apps are the same in all of them (see Shared keys).
-6. **One self-contained binary**, plus PDFium beside it. Icons and fonts are
-   compiled in, so Leaf looks the same on every machine and needs no
-   installed fonts.
-7. **The page keeps its own look.** Only the chrome follows the house. Pages
-   are shown in the reader's chosen tone (light, dark or sepia) and never
-   take on the chrome's colors.
+1. **The content is the interface.** The window is mostly the document.
+   The controls float over the pages on small islands and get out of the way
+   in full screen. The pages keep the reader's chosen tone and never take on
+   the window's colors.
+2. **Quiet.** Everything is a thin veil of the foreground over the
+   background. The accent is the only color, and it means something: this is
+   on, this is selected, this is the one thing to do.
+3. **Soft, not decorated.** Rounded panels, one hairline border, one shadow
+   under what floats. No gradients, glows or tracked capitals. The app icon is
+   the one thing with depth.
+4. **Everything has a key.** Every action has a shortcut, tooltips name it,
+   and `?` lists them all.
+5. **Few settings.** Settings offers what most people would look for; the
+   theme file has the rest.
 
 ## Shared keys
 
-Still, Reel and Leaf answer the same keys for the actions they share, so
-moving between them needs no relearning. A new app binds these too, for
-whichever of the actions it has. On macOS, Ctrl is Cmd.
+The apps answer the same keys for the actions they share. On macOS, Ctrl is
+Cmd.
 
-| Action | Keys | Apps |
-| --- | --- | --- |
-| Full screen | `F` or `F11` | All |
-| Leave full screen | `Esc`, once nothing else is open to close | All |
-| Shortcuts panel | `?` | All |
-| Zoom in / out | `Ctrl =` / `Ctrl -` | Still, Leaf |
-| Fit (to window, or the page) | `Ctrl 0` | Still, Leaf |
-| Actual size | `Ctrl 1` | Still, Leaf |
-| Fit width | `Ctrl 2` | Leaf |
+| Action | Keys |
+| --- | --- |
+| Full screen | `F` or `F11` |
+| Leave full screen | `Esc`, once nothing else is open to close |
+| Shortcuts | `?` |
+| Settings | `Ctrl ,` |
+| Show / hide the sidebar | `Ctrl B` |
+| Zoom in / out | `Ctrl =` / `Ctrl -` |
+| Fit page | `Ctrl 0` |
+| Actual size | `Ctrl 1` |
+| Fit width | `Ctrl 2` |
 
-Tooltips and the shortcuts panel show these keys. Keep this list short: a
-shared action gets one key (two at most), not a key for every habit.
+A shared action gets one key (two at most), not a key for every habit.
 
-## Type
+## The theme file
 
-| Role | Face | Size | Notes |
-| --- | --- | --- | --- |
-| Interface text | Barlow Semi Condensed | 14 px | Regular. Medium on buttons, SemiBold for headings and dialog titles. |
-| Numbers, file details, keys | Azeret Mono | 11–12 px | Page count, file size, zoom, page numbers, result counts, keyboard keys. |
-| Small labels | Barlow Semi Condensed | 12 px SemiBold, capitals, tracked | "PAGES", "OUTLINE", "NO DOCUMENT", menu and panel group headings. |
-| Headline | Barlow Semi Condensed | 22–28 px SemiBold | At most one per screen (empty and error states). |
+One file sets the look of every app: `theme.toml` in the folder the apps share
+(`%APPDATA%\vyeos`, `~/Library/Application Support/vyeos`,
+`~/.config/vyeos`). Open apps pick up a change within two seconds.
 
-- Both fonts are under the SIL Open Font License, bundled in `assets/fonts`
-  with their licenses and registered at startup with
-  `cx.text_system().add_fonts(...)` (see `src/assets.rs` and `src/main.rs`).
-- **Windows quirk:** DirectWrite lists the semi-condensed cut under the
-  family "Barlow" with a narrower stretch, and GPUI looks fonts up at normal
-  stretch. Leaf asks for `"Barlow"` on Windows and `"Barlow Semi Condensed"`
-  elsewhere (see `src/theme.rs`).
-- GPUI has no letter spacing, so tracked capitals are built letter by letter
-  (`label()` in `src/ui/widgets.rs`: 1.5 px between letters, 6 px between
-  words).
-- Small mono beside Barlow (the size and page count in the title bar,
-  recent-file folders, keys in buttons and menus, outline page numbers)
-  would sit about 0.65 px high, from the two fonts' hhea metrics.
-  `mono_beside_text()` in `src/ui/widgets.rs` drops it onto the same optical
-  center. Mono alone in its own box (key caps, page badges) doesn't need it.
-- Sentence case everywhere except small labels. Short, plain copy: "Open a
-  PDF to read it". Error messages say what happened and stop.
+```toml
+[look]                   # every app
+background = "#141417"
+foreground = "#fafafa"   # every grey, border and fill is mixed from these two
+accent = ""              # "" = each app's own
+material = "mica"        # mica, mica-alt, acrylic, solid (Windows 11; solid elsewhere)
+corners = "soft"         # sharp, soft, round
+bars = "islands"         # islands, bar
+font = ""                # "" = Segoe UI Variable on Windows
+mono_font = ""           # "" = Cascadia Mono on Windows
+text_size = 100          # percent, 80 to 130
 
-## Icons
+[leaf]                   # only what is different in Leaf
+material = "solid"
+```
 
-Drawn for the app in a hairline style, in `assets/icons`, and compiled in by
-`src/assets.rs` (a test there checks the rules below).
-
-- 24 × 24 view box, shown at 16 px.
-- `stroke-width="1.5"`, `stroke-linecap="square"`, `stroke-linejoin="miter"`,
-  `fill="none"`. Corners are sharp. Curves only where the object is round
-  (the magnifier, the open book of the view menu).
-- Colors come from the element (`text_color`), never from the SVG.
-- The window caption buttons (minimize, maximize, close) are thinner still
-  (1 px) and follow the platform's look.
-- The app icon (`assets/brand/logo.svg`) is the one place with gradients and
-  depth: the same leaf as a real one, folded along its midrib, with a white
-  stem, lit from above on a dark tile. Still and Reel are drawn the same way:
-  a glass sun on still water, and a metal film reel. `logo-small.svg` is a
-  simpler drawing for 16–32 px. The same icon is the mark
-  in the title bar, at 16 px, and fills the empty screen beside the text, at
-  240 px. Both are rendered from the SVGs by `build.rs`.
+Settings > Look changes the same file, for all apps or only this one. Other
+colors, the fonts and the text size are for the file. Everything drawn has to
+work in all of it: light and dark, each kind of corners, 80 to 130% text,
+islands and one bar, and a change between them while the app runs.
 
 ## Color
 
-Cool charcoal surfaces shared with Still and Reel, and Leaf's amber accent.
+Worked out in `src/family/look.rs` from the background, the foreground and the
+accent. Drawing code calls `theme::*` and never names a color itself.
 
-| Token | Hex | Use |
+| Function | What it is | Use |
 | --- | --- | --- |
-| stage | `#111317` | Behind the pages |
-| chrome | `#1d2026` | Title bar, control bar, sidebar, find bar |
-| elevated | `#262a32` | Menus, dialogs, the shortcuts panel, tooltips |
-| border | `#30353e` | Bar edges, dividers |
-| border strong | `#3d434e` | Button, input, menu and key outlines |
-| hover | `#2a2e36` | Hover fill |
-| active | `#343a44` | Pressed or open fill |
-| text | `#dce0e5` | Main text |
-| text muted | `#a2a8b5` | Secondary text, idle icons |
-| text faint | `#6b7280` | Details, separators, hints |
-| scrim | stage at 90% | Behind dialogs and the shortcuts panel; page-number pills |
-| **accent** | `#e5a34b` | Current page, selected tab, ticks in menus, focused input, primary button, labels. **Per app.** |
-| accent hover | `#edb365` | |
-| accent subtle | accent at 14% | Current thumbnail and outline row, drop target fill |
-| on accent | `#1a1409` | Text on the accent: a near-black tinted toward it |
-| danger | `#c42b1c` | Close button hover only |
+| `window` | the background, thinned over the material | title bar, sidebar, empty and error screens |
+| `stage` | background toward black, solid | behind the pages |
+| `elevated` | a step above the background, solid | islands, messages, menus, dialogs, tooltips |
+| `scrim` | black at 50% | behind a dialog |
+| `border`, `border_strong` | foreground at 8%, 14% | dividers and controls; things that float |
+| `fill`, `hover`, `active` | foreground at 6%, 9%, 14% | at rest; under the pointer; selected, open or pressed |
+| `track` | foreground at 18% | scroll bars |
+| `text`, `text_muted`, `text_faint` | foreground, 30% and 48% toward the background | main text; labels and idle icons; details and hints |
+| `accent`, `accent_hover` | Leaf's is `#ebb83c`, gold | what is on, the current page, the primary button |
+| `accent_subtle` | accent at 16% | behind something that is on |
+| `on_accent` | near-black or white, whichever reads | text on the accent |
+| `danger` | `#f87171` | errors |
 
-**The accent marks state** ("this is the current page", "this is selected",
-"you are typing here"). Never decoration.
+On a light background the accent is darkened until it reads. Something that is
+on has the accent on `accent_subtle`; one choice among several has `active`
+behind it and plain text.
 
-### On the page
+## Type
 
-These are drawn over the page image, so they are chosen to read on all three
-paper tones rather than on the chrome:
+| Role | Size | Weight |
+| --- | --- | --- |
+| Interface text | 13 | Regular; Medium for names and buttons |
+| Buttons, tooltips, messages | 12.5 | Medium |
+| Group heading | 12.5 | SemiBold, `text_muted` |
+| Numbers that change, paths, keys | 11–12, mono | Regular |
+| Page or dialog title | 16–17 | SemiBold |
+| Empty screen headline | 22 | SemiBold |
+
+- Windows' own Segoe UI Variable and Cascadia Mono. macOS and Linux get the
+  bundled Barlow Semi Condensed and Azeret Mono (`assets/fonts`, SIL Open Font
+  License).
+- Every size goes through `fs()`, which applies the theme's text size.
+- Sentence case everywhere. Short, plain copy: "Open a PDF to read it". An error says
+  what happened and stops.
+
+## Shape and spacing
+
+| Element | Size | Radius |
+| --- | --- | --- |
+| Dialog, Settings | 20 px inside | 16 |
+| Island, on-screen message | 42 px tall, 5 px inside | 14 |
+| Menu, file info | 5 px inside | 12 |
+| Title bar cluster | 32 px tall | 10 |
+| Button, icon button, field, segments | 30 px tall | 9 |
+| Menu row, chip | 30, 28 px tall | 8 |
+| Key cap | 20 px tall | 5 |
+
+- Every radius goes through `r()`, which applies the theme's corners; full
+  rounds through `pill()`.
+- Spacing steps: 2, 4, 6, 8, 10, 14, 20 px. Islands stand 14 px from the edge
+  and 8 px apart.
+
+## Icons
+
+- 24 × 24 view box, shown at 16 px. Strokes 1.7, round caps and joins, 2–3 px
+  corners on boxes.
+- The same action has the same icon in every app: copy the file.
+- Color comes from the element, never from the SVG. The caption glyphs are
+  thinner (1 px), like the system's.
+- **The app icon** (`assets/brand/logo.svg`) is an amber leaf folded along its
+  midrib, with a white stem, on a near-black tile lit from above. It is amber
+  where the accent is gold. `logo-small.svg` is a simpler drawing for
+  16–32 px. `build.rs` renders both.
+
+## Motion
+
+- Ease-out, 180 ms for what appears, 160 ms for a switch. What a key opens
+  many times a day (Settings, dialogs, find) doesn't animate, and hover is instant.
+- With Windows' animation effects off, nothing moves (`theme::still()`).
+
+The widgets that follow all this are in `src/family/kit.rs`. Use them before
+drawing something new, and change them in every app or in none. GPUI has no
+text input or scroll bar, so Leaf has its own: `src/ui/input.rs` and
+`src/ui/scrollbar.rs`.
+
+## Leaf's window
+
+```text
+( side  Field notes.pdf v x   Mixed sizes.pdf   + )        ( open keys settings )  _ [] x
+ ( Pages | Outline ) |                                        ( query  3 of 12  Aa ^ v x )
+  +---------+        |              the pages, on the stage
+  |  page 1 |        |
+  +---------+        |
+  the thumbnails     |      ( < 12 / 340 > )  ( - 116% + )  ( view find full more )
+```
+
+**Title bar.** At the left, the sidebar's toggle (in the accent while it is
+open), the tabs, and the button for another. At the right, the update button
+when there is an update, then Open, Shortcuts and Settings. The rest drags the
+window, and some of it is always left empty for that.
+
+**Tabs** are always shown, as in a browser: 30 px tall, 104 to 220 px wide, in
+`text_muted`.
+
+- The active one has `active` behind it and a small chevron: it is the file's
+  name as a button. The panel under it has the full path, the page count, the
+  size ("Locked" if it has a password), Copy path and Show in folder. Other
+  tabs show their path as a tooltip.
+- The close button shows on the active tab and on hover; a middle click closes
+  too.
+- With many tabs the widest give way first, names end in "…", and once all are
+  104 px the row scrolls, with the active tab kept in view. The new-tab button
+  stays where it is.
+- A dragged tab follows the pointer as a small panel and leaves a faint copy
+  where it will land.
+
+**The sidebar** sits on the window's material, with a hairline toward the
+pages. Pages and Outline are segments at its top. Drag its edge to make it 170
+to 420 px wide; it always leaves the pages 320 px.
+
+- A thumbnail has 5 px corners and its page number in a small badge. The
+  current page has an accent outline and its number on the accent. While
+  finding, a second badge counts the matches on that page.
+- Outline rows are 32 px tall. The current section has `active` behind it and
+  its page number in the accent.
+
+**The controls** are three groups. With islands they are centered in the page
+area, not under the sidebar; with one bar, the view group goes to the far end.
+
+| Group | Controls |
+| --- | --- |
+| Pages | previous, the page field "12 / 340", next |
+| Zoom | zoom out, the level and its menu (fit width, fit page, actual size, presets), zoom in |
+| View | the view menu (page layout, reading tone), find, full screen, more (copy, save a copy, properties) |
+
+- A press on the page field takes the whole number, to type another; Enter
+  goes there, Esc backs out.
+- The page field and the zoom level have room for their longest value, so
+  nothing moves under the pointer.
+- Where they don't fit side by side (the window goes down to 640 × 420) the
+  groups wrap onto more rows, and the pages keep clear of those too.
+- With nothing open there are no controls.
+
+**The pages** run under the islands. `Frame` in `src/viewer/layout.rs` has the
+rules:
+
+| | Page area | Below the last page | Fit page |
+| --- | --- | --- | --- |
+| Islands | the window less the title bar and the sidebar | the islands and 14 px around them | clear of the islands |
+| One bar | less the bar, and the find bar while it is open | 24 px | the whole area |
+| Full screen | everything but the sidebar | the controls' height | the whole height: the controls come and go |
+
+A page is paper: 3 px corners and a soft shadow (`page_shadow`), no border. The
+scroll bars are 4 px rounded thumbs (`track`) at the edge, in a 10 px strip
+that takes the pointer.
+
+**The find bar** is an island at the top right of the page area or, with one
+bar, a 46 px row under the title bar, level with the sidebar's segments. The
+count ("3 of 12", or "No results" in `danger`) is inside the field; after it
+come match case, previous, next and close. Results are scrolled clear of the
+bar and the islands.
+
+**The selection's size** ("235 characters selected") shows in a small note at
+the bottom left of the pages, above the islands where they leave it no room
+beside them. The pointer goes through it.
+
+**Full screen.** What the title bar holds and the controls float over the pages,
+on islands or on two bars, and fade out after 2 s without the pointer moving,
+with the cursor. They stay while the pointer is over them, while a menu, a
+dialog, Settings or the find bar is open, and while typing a page number. The
+sidebar keeps its place.
+
+**Dialogs.** Properties is a list with a line between rows. The password prompt
+names the file; a wrong password says so in `danger`.
+
+**Messages** (copied, saved, an error while a document is open) show at the top
+middle of the pages, below the find bar where it is in the way: 1.6 s, errors
+4.5 s.
+
+## On the page
+
+These sit over the paper, so they are made for its three tones and not for the
+window's background (`src/theme.rs`):
 
 | Token | Value | Use |
 | --- | --- | --- |
 | Light paper | `#ffffff` | Light tone |
 | Dark paper | `#1f1f22` | Dark tone: brightness inverted with hue kept, squeezed between `#1f1f1f` and `#dcdcdc` to cut glare |
 | Sepia paper | `#f4ecd8` | Sepia tone: page pixels multiplied by the paper color |
-| selection | `#74ade8` at 24% | Selected text |
-| match | `#ffd54a` at 35% | Find results: a highlighter yellow, apart from the accent |
-| current match | `#ff8a00` at 65%, edge `#d39136` | The result Enter moves to |
-| skeleton | text or stage at 8% | Line placeholders on a page that hasn't rendered yet |
+| `selection` | `#74ade8` at 28% | Selected text: blue, so it can't be taken for a match |
+| `match_bg` | the accent at 32% | Find results |
+| `match_active` | the accent at 50%, 36% on dark paper, with a solid edge | The result Enter moves to |
+| `skeleton` | black or white at 8% | Lines on a page that hasn't rendered yet |
+| `badge` | black at 62% | Behind the white numbers on thumbnails |
 
-### Themes
-
-The values above are **Charcoal**, the default theme. The Settings panel
-(`Ctrl ,`, the sliders button in the title bar) offers three more built in
-(Midnight, Graphite and the light Paper) and an accent on top of any of
-them: the app's own, or one of seven shared ones (Cyan, Blue, Violet, Rose,
-Orange, Amber, Green). A theme can apply to all three apps or to this one
-only.
-
-- **Saving** a theme puts it in the shared library, so Still, Reel and Leaf
-  all list it. An accent picked on top of a theme isn't saved until you
-  save it.
-- **Export** writes the theme as a plain-text `.theme` file to send to
-  someone; **Import** adds one to the library. The format is in
-  `src/family/palette.rs`.
-- Light themes darken the accent to keep it readable on light surfaces.
-  Code never names a color itself: it calls `theme::*`, which reads the
-  theme in use, so a new color goes in `Palette` (or is worked out in
-  `Look::new`) for every app at once.
-
-## Shape and spacing
-
-- **The main window keeps the system's corner radius.** No outer frame.
-- Everything inside is nearly square:
-
-  | Element | Radius |
-  | --- | --- |
-  | Menus, dialogs, the shortcuts panel | 4 px |
-  | Buttons, inputs, tabs, tooltips, on-screen messages | 3 px |
-  | Chips, menu rows, thumbnails, page pills, keyboard keys | 2 px |
-
-- Title bar 34 px (38 px on macOS, for the traffic lights). Control bar 44 px.
-  The sidebar's tab strip and the find bar share one height, 40 px, so their
-  bottom rules line up. Icon buttons 30 × 30 with a 16 px icon. Primary and
-  ghost buttons 32 px tall with 12 px side padding. Inputs 26 px in the bars,
-  32 px in dialogs.
-- Spacing steps: 2, 4, 6, 8, 10, 12, 16 px.
-- One shadow, only for things that float (menus, dialogs, the shortcuts
-  panel): 24 px blur, 8 px down, dark and soft. Pages have their own paper
-  shadow so they sit on the stage.
-
-## The window
-
-```text
-+- mark  file name  4 pages . 3 KB ---------- open  ?   _  []  x -+  title bar
-| PAGES  OUTLINE | find [query        ] Aa  up down  1 of 4     x |  tabs, find bar
-| +---------+    |                                                |
-| |  page 1 |    |            the pages, on the stage             |
-| +---------+    |                                                |
-+----------------+------------------------------------------------+
-| side  < [1] / 4 >  find    3 characters selected   - 112% +  view more full |
-+-----------------------------------------------------------------+  control bar
-```
-
-**Title bar: drawn by Leaf.** The window has a transparent system title bar
-and Leaf draws its own in the chrome color (`src/ui/titlebar.rs`):
-
-- Windows: the caption buttons are hit-test areas (`window_control_area`)
-  that the system treats as native, so snapping and the maximize flyout work.
-- macOS: the system's traffic lights sit over the bar, with 76 px left free.
-- Linux: Leaf asks for server-side decorations. Where the compositor refuses
-  (GNOME on Wayland), it draws the caption buttons and starts window moves
-  itself.
-- Contents: the sidebar toggle at the far left (`Ctrl B`, as in every app
-  with a sidebar), the brand mark, the tabs, then Open and the shortcuts button.
-  The current tab, with a small down chevron, is the file name as a button:
-  a click opens the file-info panel under it (full path; page count, size,
-  "Locked" for a password-protected file; Copy path, Show in folder). Other
-  tabs show their full path as a tooltip.
-- Tabs (`src/ui/tabs.rs`): with one document the file name is the tab. With
-  two or more, a row of tabs, 26 px tall,
-  90 to 200 px wide. The current tab sits on the stage color with a hairline
-  border; the others are muted text until hovered. The close button shows
-  only on the current tab and on hover, so the row stays quiet; a middle
-  click also closes. A dragged tab follows the pointer as an elevated chip
-  with the float shadow, and the tab it would replace takes the subtle
-  accent fill.
-- Focus lives in the reading area, never on the window root: GPUI treats a
-  mouse-down inside a focusable element as handled, which on Windows would
-  stop the title bar from dragging the window.
-
-**Control bar** (`src/ui/bars.rs`): previous page, the
-page box, the page count and next page; find. In the middle, the selection
-size in faint mono. On the right: zoom out, the zoom menu (showing the
-percentage), zoom in; the view menu (page layout and reading tone); the
-more menu (copy, save a copy, properties); full screen.
-
-**Sidebar** (`src/ui/sidebar.rs`): Pages and Outline as tracked-capital
-tabs, the current one underlined in the accent. Thumbnails carry their page
-number in a mono pill at the bottom right (accent on the current page) and,
-while searching, a magnifier and the number of results on that page at the
-top right. The current outline entry is in the accent. Drag the right edge to
-resize. It only shows while a document is open.
-
-**Find bar** (`src/ui/find_bar.rs`): docked above the pages, not over them:
-the query, an "Aa" chip for match case, previous and next, the count ("1 of
-4", or "No results" in the accent), and close.
-
-**Menus** (`src/ui/menu.rs`) open above the control that opened them, in an
-elevated panel. The current choice has an accent tick; shortcuts sit on the
-right in faint mono. One is open at a time; Esc or a click anywhere else
-closes it, and the button's tooltip is hidden while its menu is open.
-
-**The shortcuts panel** (`?`, `src/ui/help.rs`) slides over the
-content from the right edge with a scrim behind, grouped into Document, Tabs,
-Pages and View. **Dialogs** (properties, password) are centered over a scrim, with
-a 44 px header and a close button.
-
-**Full screen:** the title bar hides and the pages take its room. (Still and
-Reel also float and fade their bars; Leaf keeps its control bar, which
-holds the page box.)
-
-**Drag and drop:** dropping a PDF anywhere opens it. While dragging, an
-accent ring and the subtle accent fill are drawn over the content area. The
-ring is an overlay, so it takes no room when nothing is being dragged.
-
-## Motion
-
-- Short and functional: on-screen messages appear and fade (1.6 s, errors
-  4.5 s).
-- Hover is instant (color only). No scaling, sliding or bouncing.
-- One indeterminate loading line along the top of the pages while pages are
-  rendering or a search runs. Whatever is ready stays visible underneath, and
-  a page that isn't ready shows its skeleton lines in the page tone.
+The accent is brought to one lightness for this, whatever the window's
+background did to it.
 
 ## States
 
-- **Empty** (nothing open), one column centered in the reading area (at
-  most 880 px, the leaf at its right): "NO DOCUMENT" in the
-  accent, "Open a PDF to read it", one sentence, a primary "Open file" button
-  with its shortcut and a ghost "Shortcuts" button, then up to six recent
-  files, one line each: the name, then the folder in faint mono. A line too
-  long for the column ends in "…", the folder first, and the full path shows
-  on hover. The app icon sits to the right, level with the
-  text, and is left out when the window is too narrow for both. The sidebar
-  is hidden until a document is open.
-- **Loading**: the loading line, with the previous page image or a skeleton
-  underneath.
-- **Error** (a file that won't open), same placement: an alert icon and
-  "CAN'T OPEN THIS FILE" in the accent, the file name as the headline, the
-  reason, "Open another file" and "Back". With a document already open, the
-  error is an on-screen message instead and the document stays.
-- **Working**: the selection size in the control bar, result counts in the
-  find bar and on thumbnails, and on-screen messages for copy and save.
-
-## Building blocks
-
-In `src/ui/widgets.rs` unless noted, copied from Still:
-
-| Widget | What it is |
-| --- | --- |
-| `icon_button` | 30 px square, 16 px icon, muted; accent when on; 35% opacity when disabled |
-| `primary_button` | Accent fill, icon, label, shortcut in the on-accent color at 60% |
-| `ghost_button` | Strong-border outline, label, shortcut in faint mono |
-| `chip` | Mono label; accent text on the subtle fill when on ("Aa") |
-| `kbd` | A key: mono 11 px on chrome, strong border, 2 px radius |
-| `label` | Tracked capitals |
-| `tip` | Tooltip: label plus its `kbd` |
-| `osd` | On-screen message, top-left of the content, mono, scrim behind |
-| `loading_line` | The indeterminate line |
-| `brand_mark` | The app icon, 16 px |
-| `TextInput` (`ui/input.rs`) | GPUI's text-input example, ported: selection, clipboard, IME, masking for passwords |
-| `menu::panel` / `menu::row` (`ui/menu.rs`) | Menu surface and a row with a tick column and its shortcut |
-| `scrollbar` (`ui/scrollbar.rs`) | 6 px thumb in a 10 px hit area; drag it or press the track |
+- **Empty**: the app's icon, "Open a PDF to read it", one sentence, Open file
+  and Shortcuts, then up to six recent files, as many as the window has the
+  height for: the name, and the folder in faint mono, cut short with "…". The
+  full path shows on hover.
+- **Loading**: a line along the top of the pages while they render or a search
+  runs. A page that isn't ready shows its nearest image, or pulsing skeleton
+  lines in its tone.
+- **Error**: a red mark, "Can't open this file", the file's name and the
+  reason, Open another file and Back. With a document open it is a message
+  instead, and the document stays.
+- **Drag and drop**: a file dropped anywhere opens. While it is held over the
+  window, the content has an accent border and `accent_subtle` over it.

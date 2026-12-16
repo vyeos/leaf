@@ -2,6 +2,7 @@
 //!
 //! The behaviour is split by concern, each file adding methods to [`PdfViewer`]:
 //!
+//! - [`chrome`]: the controls fading in full screen
 //! - [`document`]: opening, closing, passwords, save-a-copy, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
@@ -13,6 +14,7 @@
 //! - [`persistence`]: saving state between runs
 //! - [`tabs`]: several documents per window, and moving them between windows
 
+pub mod chrome;
 pub mod document;
 pub mod keys;
 pub mod layout;
@@ -25,7 +27,7 @@ pub mod tabs;
 pub mod zoom;
 
 use crate::{
-    family::panel::{Closed, Settings as FamilySettings},
+    family::panel::{Closed, Page, Settings as FamilySettings},
     pdf::{OutlineItem, PageChar, PageSize, PageTone, RenderWorker, SearchMatch},
     settings::Settings,
     theme::size,
@@ -35,15 +37,15 @@ use gpui::*;
 use crate::pdf::engine::DocHandle;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
-pub use layout::Layout;
+pub use layout::{Frame, Layout};
+pub use selection::TextSelection;
 pub use tabs::{DraggedTab, Tab};
+pub use zoom::ZoomMode;
 
-/// The theme and updates panel, one for every window.
+/// Settings (the theme, the shortcuts, updates), one for every window.
 struct SharedFamily(Entity<FamilySettings>);
 
 impl Global for SharedFamily {}
-pub use selection::TextSelection;
-pub use zoom::ZoomMode;
 
 /// How long an on-screen message stays up.
 const OSD_FOR: Duration = Duration::from_millis(1600);
@@ -104,8 +106,8 @@ pub enum MenuKind {
 /// A modal layer drawn over the whole window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Overlay {
-    Shortcuts,
-    /// Theme and updates: the panel shared with Still and Reel ([`crate::family`]).
+    /// The window shared with Still and Reel ([`crate::family`]), the
+    /// shortcuts included.
     Settings,
     Properties(Vec<(&'static str, String)>),
     Password {
@@ -161,8 +163,10 @@ pub struct PdfViewer {
     pub(crate) view_mode: ViewMode,
     pub(crate) tone: PageTone,
     pub(crate) scale_factor: f32,
-    /// Page-area size for the current frame (see `update_viewport`).
-    pub(crate) viewport: (f32, f32),
+    /// What is around the pages in the current frame (see `update_frame`).
+    pub(crate) frame: Frame,
+    /// The controls in full screen.
+    pub(crate) chrome: chrome::Chrome,
 
     // Sidebar
     pub(crate) sidebar_open: bool,
@@ -204,7 +208,7 @@ pub struct PdfViewer {
     // Modal layers
     pub(crate) overlay: Option<Overlay>,
     pub(crate) password_input: Entity<TextInput>,
-    /// The theme and update state behind [`Overlay::Settings`].
+    /// What [`Overlay::Settings`] shows.
     pub(crate) family: Entity<FamilySettings>,
     _family_events: [Subscription; 2],
 
@@ -218,6 +222,10 @@ pub struct PdfViewer {
     // Tabs: the active tab's document is in the fields above (see `tabs`).
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active_tab: usize,
+    /// The row of tabs, where there are too many to fit, and the (active tab,
+    /// tab count, window width) it was last scrolled for.
+    pub(crate) tabs_scroll: ScrollHandle,
+    pub(crate) tab_in_view: (usize, usize, i32),
     /// The tab being dragged, if any, to catch it let go outside the window.
     pub(crate) dragging_tab: Option<u64>,
 
@@ -242,7 +250,7 @@ impl PdfViewer {
         let family = match cx.try_global::<SharedFamily>() {
             Some(shared) => shared.0.clone(),
             None => {
-                let family = cx.new(|cx| FamilySettings::new(&crate::APP, cx));
+                let family = cx.new(|cx| FamilySettings::new(&crate::APP, keys::shortcuts(), cx));
                 cx.set_global(SharedFamily(family.clone()));
                 family
             }
@@ -290,7 +298,8 @@ impl PdfViewer {
             view_mode: ViewMode::from_key(&settings.view_mode).unwrap_or(ViewMode::Continuous),
             tone: PageTone::from_key(&settings.tone).unwrap_or_default(),
             scale_factor: window.scale_factor(),
-            viewport: (900.0, 700.0),
+            frame: Frame::default(),
+            chrome: chrome::Chrome::new(),
             sidebar_open: settings.sidebar_open,
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,
@@ -326,6 +335,8 @@ impl PdfViewer {
             _osd_task: None,
             tabs: vec![Tab::new()],
             active_tab: 0,
+            tabs_scroll: ScrollHandle::new(),
+            tab_in_view: (0, 1, 0),
             dragging_tab: None,
             _save_task: None,
             _subscriptions: subscriptions,
@@ -348,7 +359,7 @@ impl PdfViewer {
         self.doc.is_some()
     }
 
-    /// A short message in the corner of the pages.
+    /// A short message over the pages.
     pub(crate) fn show_osd(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.show_osd_for(text, OSD_FOR, cx);
     }
@@ -374,25 +385,25 @@ impl PdfViewer {
         cx.notify();
     }
 
-    pub(crate) fn shortcuts_open(&self) -> bool {
-        self.overlay == Some(Overlay::Shortcuts)
-    }
-
-    pub(crate) fn toggle_shortcuts(&mut self, cx: &mut Context<Self>) {
-        self.overlay = if self.shortcuts_open() { None } else { Some(Overlay::Shortcuts) };
-        cx.notify();
-    }
-
     pub(crate) fn settings_open(&self) -> bool {
         self.overlay == Some(Overlay::Settings)
     }
 
+    /// Settings are open at the shortcuts.
+    pub(crate) fn shortcuts_open(&self, cx: &App) -> bool {
+        self.settings_open() && self.family.read(cx).page() == Page::Shortcuts
+    }
+
+    /// Opens Settings at `page`, or closes it if that is what it shows.
     /// Doesn't replace a dialog (a password prompt stays until answered).
-    pub(crate) fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_settings(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.dialog_open() {
             return;
         }
-        self.overlay = if self.settings_open() { None } else { Some(Overlay::Settings) };
+        let open = self.settings_open();
+        let open = self.family.update(cx, |family, cx| family.toggle(page, open, cx));
+        self.overlay = open.then_some(Overlay::Settings);
+        self.open_menu = None;
         cx.notify();
     }
 

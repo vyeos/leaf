@@ -1,7 +1,7 @@
 //! A single-line text input: the find box, the page number and the password.
 //!
 //! Ported from GPUI's own text-input example (`examples/input.rs` in gpui
-//! 0.2.2), with what Leaf needs on top: house styling, a placeholder,
+//! 0.2.2), with what Leaf needs on top: the house field around it, a placeholder,
 //! horizontal scrolling for long text, masking for passwords, Enter / Shift
 //! Enter, and events for the owner ([`InputEvent`]).
 //!
@@ -11,14 +11,15 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
+    App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Div, ElementId, ElementInputHandler,
+    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
     Subscription, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
     relative, size,
 };
 use unicode_segmentation::*;
 
+use crate::family::kit;
 use crate::theme;
 
 actions!(
@@ -633,8 +634,7 @@ impl Element for TextElement {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.focus_handle.is_focused(window);
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .items_center()
@@ -661,16 +661,26 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .size_full()
-            .px(px(8.))
-            .rounded(px(3.))
-            .bg(theme::stage())
-            .border_1()
-            .border_color(if focused { theme::accent() } else { theme::border_strong() })
             .text_color(theme::text())
-            .line_height(px(18.))
+            .line_height(theme::fs(18.))
             .overflow_hidden()
             .child(TextElement { input: cx.entity() })
     }
+}
+
+/// A field for `input`, which fills it: put what else belongs inside (a
+/// count) after it.
+pub fn text_field(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
+    field_around(input, window, cx).child(div().flex_1().min_w_0().h_full().child(input.clone()))
+}
+
+/// The field without the input in it yet. A press anywhere on it goes to
+/// `input`.
+pub fn field_around(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
+    let focus = input.focus_handle(cx);
+    kit::field(focus.is_focused(window))
+        .cursor(CursorStyle::IBeam)
+        .on_mouse_down(MouseButton::Left, move |_, window, _| focus.focus(window))
 }
 
 impl Focusable for TextInput {

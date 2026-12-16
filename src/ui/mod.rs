@@ -1,40 +1,41 @@
 //! Everything that draws. Each file renders one region of the window:
 //!
 //! ```text
-//! ┌──────────────────────── titlebar ────────────────────────┐
-//! │ sidebar │ document_view (find_bar docked on top)          │
-//! │         │   or stage: nothing open / can't open           │
-//! ├──────────────────────── bars: control bar ───────────────┤
-//! help: the "?" shortcuts panel, over the content
-//! overlays: dialogs (properties, password)
-//! full screen: the title bar hides
+//! ┌─ titlebar: sidebar toggle, tabs ───────────── the app's actions ─┐
+//! │ sidebar │ document_view, with the find_bar over or above it      │
+//! │         │   or stage: nothing open / can't open                  │
+//! │         │          bars: the controls, as islands or one bar     │
+//! overlays: dialogs (properties, password) and Settings
+//! full screen: the title bar and the controls float over the pages
 //! ```
 //!
-//! [`widgets`] holds the small shared pieces (buttons, labels, keys,
-//! tooltips, the on-screen message), [`menu`] the drop-down menus,
-//! [`scrollbar`] the scroll bars and [`input`] the text box. Colors and fonts
+//! The pieces they are made of are in [`crate::family::kit`]; what only Leaf
+//! needs is here: [`input`], the text box, [`scrollbar`], and [`text`]. Colors and sizes
 //! are in [`crate::theme`]; the rules behind them in docs/DESIGN.md.
 
 mod bars;
 mod document_view;
 mod find_bar;
-mod help;
-mod info;
 pub mod input;
-mod menu;
 mod overlays;
 pub mod scrollbar;
 mod sidebar;
 mod stage;
 mod tabs;
+mod text;
 mod titlebar;
-pub mod widgets;
 
 pub use tabs::tab_drag_preview;
 
-use crate::theme::{self, UI_FONT, size};
-use crate::viewer::{PdfViewer, SidebarTab, ViewMode};
+use crate::family::kit::{self, ISLAND_H};
+use crate::theme::{self, size};
+use crate::viewer::chrome::{Chrome, FADE};
+use crate::viewer::layout::ISLANDS_APART;
+use crate::viewer::{Layout, PdfViewer, SidebarTab, ViewMode};
 use gpui::{prelude::*, *};
+
+/// Narrowest page area where a message in the middle clears the find bar.
+const MESSAGE_BESIDE_FIND_W: f32 = 1100.;
 
 impl Render for PdfViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -59,13 +60,8 @@ impl Render for PdfViewer {
             .flex()
             .flex_1()
             .min_h_0()
-            .when(self.sidebar_open && self.has_document(), |el| el.child(self.render_sidebar(cx)))
-            .child(if self.has_document() {
-                self.render_document_view(&layout, &visible, cx).into_any_element()
-            } else {
-                self.render_stage_state(window, cx).into_any_element()
-            })
-            .when_some(self.osd.clone(), |d, text| d.child(widgets::osd(text, self.osd_gen)))
+            .when(self.frame.sidebar > 0., |d| d.child(self.render_sidebar(window, cx)))
+            .child(self.render_page_area(&layout, &visible, window, cx))
             // Drop a PDF anywhere to open it. The ring is drawn over the content
             // rather than as its border, so it takes no room when nothing is dragged.
             .child(
@@ -75,45 +71,16 @@ impl Render for PdfViewer {
                     .inset_0()
                     .border(px(size::DROP_EDGE))
                     .border_color(gpui::transparent_black())
-                    .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(theme::accent()).bg(theme::accent_subtle())),
-            )
-            .when(self.shortcuts_open(), |d| d.child(self.render_help(cx)))
-            .when(self.settings_open(), |d| d.child(self.family.clone()));
+                    .drag_over::<ExternalPaths>(|style, _, _, _| {
+                        style.border_color(theme::accent()).bg(theme::accent_subtle())
+                    }),
+            );
 
-        let root = div().id("root").key_context(self.root_key_context());
+        let fullscreen = self.frame.fullscreen;
+        let root = kit::window_root("root", window).key_context(self.root_key_context());
         self.on_actions(root, cx)
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme::stage())
-            .font_family(UI_FONT)
-            .text_size(px(theme::UI_SIZE))
-            .text_color(theme::text())
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
-            // Drags that started on a page, a scrollbar or the sidebar edge
-            // keep working when the pointer leaves them.
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.resizing_sidebar {
-                    this.resize_sidebar(f32::from(event.position.x), cx);
-                } else if let Some(drag) = this.scroll_drag {
-                    let pointer = if drag.axis == Axis::Vertical { event.position.y } else { event.position.x };
-                    this.drag_scrollbar(pointer.into(), cx);
-                } else if this.is_selecting && event.pressed_button == Some(MouseButton::Left) {
-                    this.extend_selection(event.position, cx);
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.end_selection();
-                    this.finish_sidebar_resize(cx);
-                    let was_dragging_tab = this.dragging_tab.take().is_some();
-                    if this.scroll_drag.take().is_some() || was_dragging_tab {
-                        cx.notify();
-                    }
-                }),
-            )
+            .child(watch_pointer(cx))
             // A tab let go outside the window moves to the window under the
             // pointer, or a new one. The OS keeps sending the mouse to this
             // window while the button is down, so the release lands here.
@@ -131,6 +98,7 @@ impl Render for PdfViewer {
                     if !inside {
                         this.drop_tab_outside(tab_id, p, window, cx);
                     }
+                    cx.notify();
                 }),
             )
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
@@ -144,19 +112,21 @@ impl Render for PdfViewer {
                     this.open_path(path, None, window, cx);
                 }
             }))
-            .when(!window.is_fullscreen(), |d| d.child(self.render_titlebar(window, cx)))
+            .when(!fullscreen, |d| d.child(self.render_titlebar(window, cx)))
             .child(main)
-            .child(self.render_control_bar(window, cx))
-            .children(self.render_overlay(cx))
+            .when(!fullscreen && !self.frame.islands && self.has_document(), |d| {
+                d.child(self.render_controls(window, cx))
+            })
+            // With the controls, the cursor goes.
+            .when(fullscreen && !self.chrome.visible, |d| {
+                d.child(div().absolute().inset_0().cursor(CursorStyle::None))
+            })
+            .children(self.render_overlay(window, cx))
             // An open menu closes on a press anywhere else; this layer sits under
             // the menu (which is deferred) and over everything else.
             .when(self.open_menu.is_some(), |d| {
                 d.child(
-                    div()
-                        .id("menu-dismiss")
-                        .absolute()
-                        .inset_0()
-                        .occlude()
+                    kit::dismiss_layer()
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_menu(cx)))
                         .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| this.close_menu(cx))),
                 )
@@ -164,12 +134,98 @@ impl Render for PdfViewer {
     }
 }
 
+/// Pointer moves and releases anywhere in the window, whatever they are over:
+/// an island in the way must not stop a drag.
+fn watch_pointer(cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            let moves = view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    _ = moves.update(cx, |viewer, cx| viewer.pointer_moved(event, window, cx));
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                    _ = view.update(cx, |viewer, cx| viewer.pointer_released(cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 impl PdfViewer {
+    /// The pages (or what shows instead of them) and all that floats over
+    /// them. Everything is placed in this box, so it keeps clear of the sidebar.
+    fn render_page_area(
+        &mut self,
+        layout: &Layout,
+        visible: &[usize],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let has_doc = self.has_document();
+        let frame = self.frame;
+        let chrome = self.chrome.shown(frame.fullscreen);
+        let message_top = match (frame.fullscreen, frame.find && frame.page_area().0 < MESSAGE_BESIDE_FIND_W) {
+            (_, true) if frame.find_cover() > 0. => frame.find_cover() - ISLANDS_APART,
+            (true, _) if chrome => ISLAND_H + ISLANDS_APART,
+            _ => 0.,
+        };
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(if has_doc {
+                self.render_document_view(layout, visible, window, cx).into_any_element()
+            } else {
+                self.render_stage_state(window, cx).into_any_element()
+            })
+            .children(if has_doc { self.render_selection_note() } else { None })
+            .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {
+                let controls = self.render_controls(window, cx);
+                d.child(self.fade("controls", controls))
+            })
+            .when(frame.fullscreen && chrome, |d| {
+                let bar = self.render_floating_titlebar(window, cx);
+                d.child(self.fade("floating-titlebar", bar))
+            })
+            .children(self.render_find_over(window, cx))
+            .when_some(self.osd.clone(), |d, text| {
+                let at = div().absolute().top(px(message_top)).left_0().right_0();
+                d.child(at.child(kit::osd(text, self.osd_gen)))
+            })
+    }
+
+    /// `el` as full screen shows and hides it; as it is in a window.
+    fn fade(&self, id: &'static str, el: Div) -> AnyElement {
+        if !self.frame.fullscreen || theme::still() {
+            return el.into_any_element();
+        }
+        let visible = self.chrome.visible;
+        el.with_animation(
+            (id, self.chrome.generation),
+            Animation::new(FADE).with_easing(ease_out_quint()),
+            move |el, t| el.opacity(if visible { t } else { 1. - t }),
+        )
+        .into_any_element()
+    }
+
     /// Per-frame bookkeeping before drawing: DPI, fit zoom, deferred jumps
     /// and the current page.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scale_factor = window.scale_factor();
-        self.update_viewport(window);
+        let was_fullscreen = self.frame.fullscreen;
+        self.update_frame(window);
+        if self.frame.fullscreen != was_fullscreen {
+            self.chrome = Chrome::new();
+            self.reveal_chrome(window, cx);
+        }
         if !self.has_document() {
             return;
         }

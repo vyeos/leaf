@@ -1,138 +1,107 @@
-//! The title bar: brand mark, the tabs (see [`super::tabs`]) and the active
-//! file's details, Open and the shortcuts list, and the window controls where
-//! the system doesn't draw them.
+//! The top of the window: the sidebar's toggle and the tabs (see
+//! [`super::tabs`]) at the left, the app's actions at the right. In full
+//! screen the same two float over the pages.
 
 use gpui::{prelude::*, *};
 
-use super::widgets::{brand_mark, icon_button, tip};
-use crate::theme::{self, size};
-use crate::viewer::PdfViewer;
+use crate::family::kit::{self, ISLAND_GAP, TITLEBAR_H, cluster, icon_button, tip};
+use crate::family::panel::{Page, update_button};
+use crate::theme;
 use crate::viewer::document::format_bytes;
 use crate::viewer::keys::keys;
+use crate::viewer::{DraggedTab, PdfViewer, layout::ISLANDS_APART};
 
 impl PdfViewer {
     pub(crate) fn render_titlebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Who draws the window controls:
-        // - Windows: we do, as hit-test areas the OS treats as native caption buttons.
-        // - macOS: the system, as traffic lights over our bar (leave room on the left).
-        // - Linux: the window manager when it can; otherwise (GNOME on Wayland) we
-        //   draw the buttons and start window moves ourselves.
-        let mac = cfg!(target_os = "macos");
-        let has_doc = self.doc.is_some();
-        let own_buttons = cfg!(windows)
-            || (cfg!(target_os = "linux") && matches!(window.window_decorations(), Decorations::Client { .. }));
-        let manual_controls = !cfg!(windows) && own_buttons;
-
-        let caption = |id: &'static str, icon: &'static str, area: WindowControlArea, close: bool| {
-            div()
-                .id(id)
-                .group(id)
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(46.))
-                .h_full()
-                .occlude()
-                .window_control_area(area)
-                .hover(move |s| if close { s.bg(theme::danger()) } else { s.bg(theme::hover()) })
-                .when(manual_controls, |d| {
-                    d.on_click(move |_, window, _| match area {
-                        WindowControlArea::Min => window.minimize_window(),
-                        WindowControlArea::Max => window.zoom_window(),
-                        WindowControlArea::Close => window.remove_window(),
-                        WindowControlArea::Drag => {}
-                    })
-                })
-                .child(
-                    svg()
-                        .path(format!("icons/{icon}.svg"))
-                        .size(px(16.))
-                        .text_color(theme::text_muted())
-                        .group_hover(id, move |s| s.text_color(if close { gpui::white() } else { theme::text() })),
-                )
-        };
-
-        div()
-            .id("titlebar")
-            .flex_none()
-            .h(px(size::TITLEBAR_H))
+        let left = cluster().child(self.render_open_files(window, cx));
+        let right = div()
             .flex()
             .items_center()
-            .bg(theme::chrome())
+            .gap(px(8.))
+            .children(update_button(&self.family, cx))
+            .child(cluster().child(self.render_app_actions(cx)));
+        self.tabs_end(kit::titlebar(window, left, right, |window, _| window.remove_window()), cx)
+    }
+
+    /// Full screen: what the title bar holds, over the pages. Without the
+    /// caption buttons, which the system ignores there.
+    pub(crate) fn render_floating_titlebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let left = self.render_open_files(window, cx);
+        let right = kit::group().children(update_button(&self.family, cx)).child(self.render_app_actions(cx));
+        let bar = div().absolute().flex().items_center().justify_between();
+        if theme::islands() {
+            return bar
+                .top(px(ISLAND_GAP))
+                .left(px(ISLAND_GAP))
+                .right(px(ISLAND_GAP))
+                .gap(px(ISLANDS_APART))
+                .child(kit::island().min_w_0().child(left))
+                .child(kit::island().flex_none().child(right));
+        }
+        bar.top_0()
+            .left_0()
+            .right_0()
+            .h(px(TITLEBAR_H))
+            .px(px(8.))
+            .gap(px(8.))
+            .occlude()
+            .bg(theme::elevated())
             .border_b_1()
             .border_color(theme::border())
-            .window_control_area(WindowControlArea::Drag)
-            .when(mac, |d| {
-                d.on_click(|event, window, _| {
-                    if event.click_count() == 2 {
-                        window.titlebar_double_click();
-                    }
-                })
-            })
-            .when(manual_controls, |d| {
-                d.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                    .on_mouse_down(MouseButton::Right, |event, window, _| window.show_window_menu(event.position))
-            })
+            .child(left)
+            .child(right)
+    }
+
+    /// The sidebar's toggle, the tabs and the button for another.
+    fn render_open_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let has_doc = self.doc.is_some();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .min_w_0()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .pl(px(if mac { 76. } else { 4. }))
-                    .min_w_0()
-                    .flex_1()
-                    .child(
-                        icon_button("toggle-sidebar", "sidebar", has_doc && self.sidebar_open, has_doc)
-                            .occlude()
-                            .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                    )
-                    .child(brand_mark())
-                    .child(self.render_tab_strip(window, cx)),
+                icon_button("toggle-sidebar", "sidebar", has_doc && self.sidebar_open, has_doc)
+                    .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+            )
+            .child(self.render_tabs(window, cx))
+            .child(
+                icon_button("tab-new", "plus", false, true)
+                    .tooltip(tip("Open a PDF in a new tab", Some(&keys("Ctrl T"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
+            )
+    }
+
+    fn render_app_actions(&self, cx: &mut Context<Self>) -> Div {
+        let shortcuts = self.shortcuts_open(cx);
+        kit::group()
+            .child(
+                icon_button("tb-open", "folder", false, true)
+                    .tooltip(tip("Open a PDF", Some(&keys("Ctrl O"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .pr(px(8.))
-                    .when_some(crate::family::panel::update_button(&self.family, cx), |d, button| {
-                        d.child(div().mr(px(6.)).child(button))
-                    })
-                    .child(
-                        icon_button("tb-open", "folder", false, true)
-                            .occlude()
-                            .tooltip(tip("Open a PDF", Some(&keys("Ctrl O"))))
-                            .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
-                    )
-                    .child(
-                        icon_button("tb-help", "keyboard", self.shortcuts_open(), true)
-                            .occlude()
-                            .tooltip(tip("Keyboard shortcuts", Some("?")))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_shortcuts(cx))),
-                    )
-                    .child(
-                        icon_button("tb-settings", "settings", self.settings_open(), true)
-                            .occlude()
-                            .tooltip(tip("Theme and updates", Some(&keys("Ctrl ,"))))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                    ),
+                icon_button("tb-shortcuts", "keyboard", shortcuts, true)
+                    .tooltip(tip("Shortcuts", Some("?")))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(Page::Shortcuts, cx))),
             )
-            .when(own_buttons, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .h_full()
-                        .child(caption("cap-min", "win-min", WindowControlArea::Min, false))
-                        .child(caption(
-                            "cap-max",
-                            if window.is_maximized() { "win-restore" } else { "win-max" },
-                            WindowControlArea::Max,
-                            false,
-                        ))
-                        .child(caption("cap-close", "win-close", WindowControlArea::Close, true)),
-                )
-            })
+            .child(
+                icon_button("tb-settings", "settings", self.settings_open() && !shortcuts, true)
+                    .tooltip(tip("Settings", Some(&keys("Ctrl ,"))))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(Page::Look, cx))),
+            )
+    }
+
+    /// A tab let go past the last one moves to the end.
+    fn tabs_end(&self, bar: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        bar.on_drop(cx.listener(move |this, drag: &DraggedTab, window, cx| {
+            this.dragging_tab = None;
+            if drag.window == window.window_handle() {
+                this.reorder_tab(drag.tab_id, usize::MAX, cx);
+            }
+            cx.notify();
+        }))
     }
 
     /// "214 pages  ·  2.4 MB  ·  Locked"
