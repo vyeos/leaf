@@ -53,7 +53,6 @@ One file sets the look of every app: `theme.toml` in the folder the apps share
 background = "#141417"
 foreground = "#fafafa"   # every grey, border and fill is mixed from these two
 accent = ""              # "" = each app's own
-material = "mica"        # mica, mica-alt, acrylic, solid (Windows 11; solid elsewhere)
 corners = "soft"         # sharp, soft, round
 bars = "islands"         # islands, bar
 font = ""                # "" = Segoe UI Variable on Windows
@@ -61,11 +60,12 @@ mono_font = ""           # "" = Cascadia Mono on Windows
 text_size = 100          # percent, 80 to 130
 
 [leaf]                   # only what is different in Leaf
-material = "solid"
+corners = "round"
 ```
 
-Settings > Look changes the same file, for all apps or only this one. Other
-colors, the fonts and the text size are for the file. Everything drawn has to
+Settings > Look changes the same file, for all apps or only this one: the
+fonts too, from what is installed. Other colors and the text size are for the
+file. Everything drawn has to
 work in all of it: light and dark, each kind of corners, 80 to 130% text,
 islands and one bar, and a change between them while the app runs.
 
@@ -76,7 +76,7 @@ accent. Drawing code calls `theme::*` and never names a color itself.
 
 | Function | What it is | Use |
 | --- | --- | --- |
-| `window` | the background, thinned over the material | title bar, sidebar, empty and error screens |
+| `window` | the background | title bar, sidebar, empty and error screens |
 | `stage` | background toward black, solid | behind the pages |
 | `elevated` | a step above the background, solid | islands, messages, menus, dialogs, tooltips |
 | `scrim` | black at 50% | behind a dialog |
@@ -87,7 +87,7 @@ accent. Drawing code calls `theme::*` and never names a color itself.
 | `accent`, `accent_hover` | Leaf's is `#ebb83c`, gold | what is on, the current page, the primary button |
 | `accent_subtle` | accent at 16% | behind something that is on |
 | `on_accent` | near-black or white, whichever reads | text on the accent |
-| `danger` | `#f87171` | errors |
+| `danger`, `on_danger` | `#f87171`, and what reads on it | errors; the close button under the pointer |
 
 On a light background the accent is darkened until it reads. Something that is
 on has the accent on `accent_subtle`; one choice among several has `active`
@@ -104,7 +104,8 @@ behind it and plain text.
 | Page or dialog title | 16–17 | SemiBold |
 | Empty screen headline | 22 | SemiBold |
 
-- Windows' own Segoe UI Variable and Cascadia Mono. macOS and Linux get the
+- Windows' own Segoe UI Variable and Cascadia Mono, as in Hull, until other
+  fonts are chosen in Settings. macOS and Linux get the
   bundled Barlow Semi Condensed and Azeret Mono (`assets/fonts`, SIL Open Font
   License).
 - Every size goes through `fs()`, which applies the theme's text size.
@@ -132,9 +133,11 @@ behind it and plain text.
 
 - 24 × 24 view box, shown at 16 px. Strokes 1.7, round caps and joins, 2–3 px
   corners on boxes.
-- The same action has the same icon in every app: copy the file.
-- Color comes from the element, never from the SVG. The caption glyphs are
-  thinner (1 px), like the system's.
+- They are in `src/family/icons`, the same files in every app, and Hull draws
+  the same shapes. The same action has the same icon everywhere.
+- Color comes from the element, never from the SVG.
+- The window's buttons are drawn like the rest: 31 px boxes with the same
+  hover, in the title bar's row. Close turns `danger`, with `on_danger` on it.
 - **The app icon** (`assets/brand/logo.svg`) is an amber leaf folded along its
   midrib, with a white stem, on a near-black tile lit from above. It is amber
   where the accent is gold. `logo-small.svg` is a simpler drawing for
@@ -148,8 +151,8 @@ behind it and plain text.
 
 The widgets that follow all this are in `src/family/kit.rs`. Use them before
 drawing something new, and change them in every app or in none. GPUI has no
-text input or scroll bar, so Leaf has its own: `src/ui/input.rs` and
-`src/ui/scrollbar.rs`.
+text input or scroll bar: the first is `src/family/input.rs`, and Leaf has its
+own `src/ui/scrollbar.rs`.
 
 ## Leaf's window
 
@@ -182,7 +185,7 @@ window, and some of it is always left empty for that.
 - A dragged tab follows the pointer as a small panel and leaves a faint copy
   where it will land.
 
-**The sidebar** sits on the window's material, with a hairline toward the
+**The sidebar** has the window's color, with a hairline toward the
 pages. Pages and Outline are segments at its top. Drag its edge to make it 170
 to 420 px wide; it always leaves the pages 320 px.
 

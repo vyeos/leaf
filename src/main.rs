@@ -83,7 +83,7 @@ fn main() {
             eprintln!("leaf: could not load the bundled fonts: {err}");
         }
         cx.set_global(settings::Settings::load());
-        ui::input::bind_input_keys(cx);
+        family::bind_keys(cx);
         viewer::keys::bind_keys(cx);
         platform::init(cx);
         // Closing the last window quits, on macOS too.

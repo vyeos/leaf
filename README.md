@@ -21,7 +21,7 @@ Runs on Windows, macOS and Linux.
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
 | Shortcuts | Press `?` in the app for the full list |
-| Look | Dark or light, the accent, the window's material, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any color, font and text size |
+| Look | Dark or light, the accent, the fonts, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any color and text size |
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. First/last page
@@ -104,13 +104,12 @@ src/
   pdf/          PDFium, on a thread of its own: opening, drawing, text
   viewer/       viewer state and behaviour, one file per concern
                 (keys.rs: actions, key bindings, the shortcut list)
-  ui/           drawing, one file per window region, plus the text input and
-                scroll bars
-  family/       shared with Still and Reel: the look, the widgets, Settings, updates
+  ui/           drawing, one file per window region, plus the scroll bars
+  family/       shared with Still and Reel: the look, the widgets, the icons,
+                Settings, updates
   theme.rs      the shared look, plus the tints over the pages
   settings.rs   state remembered between runs
   assets.rs     icons and fonts compiled into the binary
-assets/icons/   the interface icons, the same in Still and Reel
 assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses, for
                 macOS and Linux (on Windows Leaf uses the system's fonts)
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns

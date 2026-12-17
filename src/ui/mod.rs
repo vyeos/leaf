@@ -10,13 +10,12 @@
 //! ```
 //!
 //! The pieces they are made of are in [`crate::family::kit`]; what only Leaf
-//! needs is here: [`input`], the text box, [`scrollbar`], and [`text`]. Colors and sizes
-//! are in [`crate::theme`]; the rules behind them in docs/DESIGN.md.
+//! needs is here: [`scrollbar`] and [`text`]. Colors and sizes are in
+//! [`crate::theme`]; the rules behind them in docs/DESIGN.md.
 
 mod bars;
 mod document_view;
 mod find_bar;
-pub mod input;
 mod overlays;
 pub mod scrollbar;
 mod sidebar;
@@ -24,6 +23,8 @@ mod stage;
 mod tabs;
 mod text;
 mod titlebar;
+
+pub use crate::family::input;
 
 pub use tabs::tab_drag_preview;
 

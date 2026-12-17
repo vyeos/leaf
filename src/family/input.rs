@@ -1,7 +1,8 @@
-//! A single-line text input: the find box, the page number and the password.
+//! A single-line text input: the search in the list of fonts, and whatever an
+//! app needs one for (Leaf's find box, page number and password).
 //!
 //! Ported from GPUI's own text-input example (`examples/input.rs` in gpui
-//! 0.2.2), with what Leaf needs on top: the house field around it, a placeholder,
+//! 0.2.2), with more on top: the house field around it, a placeholder,
 //! horizontal scrolling for long text, masking for passwords, Enter / Shift
 //! Enter, and events for the owner ([`InputEvent`]).
 //!
@@ -19,8 +20,7 @@ use gpui::{
 };
 use unicode_segmentation::*;
 
-use crate::family::kit;
-use crate::theme;
+use super::{kit, look as theme};
 
 actions!(
     text_input,

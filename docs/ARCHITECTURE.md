@@ -19,13 +19,13 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
 
 - **Rust 2024 edition, GPUI `0.2.2`** from crates.io, and no component
   library. The pieces a kit would give are the house's own: buttons, menus,
-  dialogs and the rest in `src/family/kit.rs`, shared with Still and Reel; the
-  text input and the scroll bars, which only Leaf needs, in `src/ui/`.
+  dialogs, the text input and the rest in `src/family/`, shared with Still and
+  Reel; the scroll bars, which only Leaf needs, in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
   for finding PDFium and its raw functions, `rfd` for the native open and save dialogs (with
-  `raw-window-handle` to parent them to the window, and to ask Windows for the
-  window's material), and
+  `raw-window-handle` to parent them to the window, and to tell Windows whether
+  its frame is dark or light), and
   `unicode-segmentation` for the text input's cursor movement.
 - **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
   document, say what a window wants to show (a `Plan`), ask for something else
@@ -73,7 +73,6 @@ src/
     find_bar.rs     the find bar
     stage.rs        the empty and error states
     overlays.rs     dialogs: properties, password; Settings
-    input.rs        the text input (GPUI's example, ported)
     scrollbar.rs    the scroll bars
     text.rs         measuring a line of text and cutting it short
   family/         shared with Still and Reel: the look, the widgets, Settings, updates
@@ -92,7 +91,7 @@ Rules that keep it navigable:
   `ui/` can read them; only `viewer/` changes them. To add a feature: state on
   the view in `viewer/mod.rs`, behaviour in the `viewer/` file for its
   concern, drawing in the `ui/` file for its region.
-- **Split before a file passes about 600 lines.** `ui/input.rs` (700 lines)
+- **Split before a file passes about 600 lines.** `family/input.rs` (700 lines)
   is the exception: it is GPUI's own example in one piece, kept close to the
   original so fixes upstream are easy to bring over.
 - **Key bindings use GPUI actions and key contexts** (`viewer/keys.rs`),
@@ -103,7 +102,7 @@ Rules that keep it navigable:
     it, so typing in them is never taken for a shortcut.
   - `Dialog` replaces `Viewer` while a dialog is open, with only Esc bound.
 
-  The text input has its own `TextInput` context (`ui/input.rs`), which sits
+  The text input has its own `TextInput` context (`family/input.rs`), which sits
   deeper and so wins for keys it binds, such as Ctrl C.
 
 ## PDFium and the engine thread
@@ -255,12 +254,14 @@ itself in as `family::AppInfo` (`main.rs`).
   `~/Library/Application Support/vyeos`, `~/.config/vyeos`): a `[look]`
   section for every app and one per app on top. Settings changes single lines
   and keeps the rest of the file, comments too.
-- `look.rs`: every color, the corners, the fonts, the text size and the
-  window's material, worked out from that file. Drawing code reads them from a
-  thread-local on every call (through `theme.rs`), so a change is a `set` plus
+- `look.rs`: every color, the corners, the fonts and the text size, worked out
+  from that file. Drawing code reads them from a thread-local on every call (through `theme.rs`), so a change is a `set` plus
   a redraw.
 - `kit.rs`: the widgets: title bar, dock, buttons, menus, dialogs, tooltips,
   messages, the empty and error screens.
+- `icons/` and `icons.rs`: the icons, and the list that puts them in the binary.
+- `input.rs`: the text input (GPUI's example, ported).
+- `fonts.rs`: the list of installed fonts behind Settings' font rows.
 - `panel.rs`: the Settings window (Look, Shortcuts, Updates) and the title
   bar's update button. It owns the theme and looks at the file's timestamp on
   a timer, so a change made by hand or in another app shows within two seconds.
