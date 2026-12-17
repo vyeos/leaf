@@ -101,7 +101,7 @@ preferences (page layout and tone) are kept in a small text file,
 src/
   main.rs       app start-up: window, fonts, key bindings, "Open with"
   platform.rs   app id, macOS menu bar and Dock icon, Quit
-  pdf/          PDFium: loading, opening, rendering, text, background render worker
+  pdf/          PDFium, on a thread of its own: opening, drawing, text
   viewer/       viewer state and behaviour, one file per concern
                 (keys.rs: actions, key bindings, the shortcut list)
   ui/           drawing, one file per window region, plus the text input and

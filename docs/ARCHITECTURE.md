@@ -4,14 +4,14 @@ How Leaf is built, and what keeps it fast. Leaf follows the same house
 architecture as [Still](https://github.com/vyeos/still/blob/main/docs/ARCHITECTURE.md)
 and [Reel](https://github.com/vyeos/reel/blob/main/docs/ARCHITECTURE.md);
 this copy describes it as Leaf uses it, with what is specific to a PDF
-reader: PDFium, its render worker, and rendering at fixed zoom levels.
+reader: PDFium, the engine thread around it, and drawing pages in tiles.
 
 | | Leaf |
 | --- | --- |
 | Engine | PDFium, a C++ library loaded at run time through `pdfium-render` |
-| Engine runs on | One worker thread for page images (PDFium isn't thread-safe); text and search on the UI thread, under the same lock |
-| Work per file | Render pages on demand, per zoom level, plus thumbnails |
-| What reaches the GPU | One BGRA image per visible page and zoom level, and one per thumbnail |
+| Engine runs on | One thread for everything PDFium does (it isn't thread-safe); searching the text on GPUI's background threads |
+| Work per file | Draw what is in view, in tiles, plus thumbnails; read the text once, when the find bar opens |
+| What reaches the GPU | BGRA tiles of about 1,024 to 2,047 px a side, at the exact size shown, and one small image per thumbnail |
 | UI library | Plain GPUI, the shared widgets |
 | Code layout | `pdf/` engine, `viewer/` by concern, `ui/` by region |
 
@@ -23,13 +23,13 @@ reader: PDFium, its render worker, and rendering at fixed zoom levels.
   text input and the scroll bars, which only Leaf needs, in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
-  for PDFium, `rfd` for the native open and save dialogs (with
+  for finding PDFium and its raw functions, `rfd` for the native open and save dialogs (with
   `raw-window-handle` to parent them to the window, and to ask Windows for the
   window's material), and
   `unicode-segmentation` for the text input's cursor movement.
 - **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
-  document, render a page to an image, extract characters and text, search,
-  read the outline and properties.
+  document, say what a window wants to show (a `Plan`), ask for something else
+  (text, outline, properties). No raw PDFium handle leaves it.
 
 ## Code layout
 
@@ -39,16 +39,23 @@ build.rs          renders the logo SVGs into the app icon (see RELEASE.md)
 src/
   main.rs         opening windows, fonts, key bindings, "Open with" events
   pdf/            the engine: no UI, everything that talks to PDFium
-    engine.rs       finding and loading PDFium, opening documents, page sizes, properties
-    render.rs       a page to a BGRA image, with the reading tones applied
-    text.rs         character boxes, search, page text, the outline
-    worker.rs       the render thread, its request list and wake-up signal
+    engine.rs       the thread that owns PDFium and the open documents
+    schedule.rs     what it does next: plans, priorities, nothing twice
+    library.rs      finding and loading PDFium
+    document.rs     opening a file, page sizes, loaded pages, properties
+    render.rs       part of a page to BGRA images, with the reading tones applied
+    tiles.rs        how pages are cut into tiles
+    text.rs         characters and where they are, page text, the outline
+    search.rs       the text read so far, and finding words in it
+    wake.rs         the engine's wake-up signal
+    fixtures.rs     small PDFs made for the tests
   viewer/         state and behaviour, each file adding methods to the view
     mod.rs          the state struct and its types
     chrome.rs       full screen: the controls fading, pointer moves and releases
     keys.rs         actions, key bindings, the shortcut list for Settings, the page field
     document.rs     opening, passwords, errors, save a copy, properties
-    rendering.rs    zoom levels, the image caches, what to ask the worker for
+    rendering.rs    the plan for each frame: what to draw, what to keep
+    images.rs       images that are only kept on the GPU
     layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
     navigation.rs   pages, scrolling, the sidebar
     zoom.rs         zoom modes and steps, zooming at the pointer
@@ -99,10 +106,10 @@ Rules that keep it navigable:
   The text input has its own `TextInput` context (`ui/input.rs`), which sits
   deeper and so wins for keys it binds, such as Ctrl C.
 
-## PDFium and the render worker
+## PDFium and the engine thread
 
 **Loading.** PDFium is a shared library shipped next to the binary, loaded
-once on first use (`pdf/engine.rs`). It is looked for relative to the
+once on first use (`pdf/library.rs`). It is looked for relative to the
 executable, never the working folder:
 
 1. `LEAF_PDFIUM_DIR`, if set (CI uses this);
@@ -112,88 +119,94 @@ executable, never the working folder:
 4. `../lib` and `../lib/leaf` for a Linux install;
 5. the current folder, then a system-wide copy.
 
-**One lock.** PDFium isn't thread-safe, so every call goes through
-`PDFIUM_MUTEX`. The render worker holds it while rendering one page; the UI
-thread takes it briefly for text, search and properties.
+**One thread, no lock.** PDFium isn't thread-safe, so one thread
+(`leaf-engine`, shared by all windows) owns it and every open `Document`. The
+UI never waits for it. A `DocRef` stands for an open document elsewhere;
+dropping it closes the document.
 
-**One handle per document.** `open_document` returns an `Arc<DocHandle>`,
-shared by the tab's `OpenDocument` and the render worker
-(`set_document`), so PDFium parses each file once. A `DocHandle` derefs to
-the `PdfDocument` and closes it under `PDFIUM_MUTEX` when the last holder
-lets go, from whichever thread that is. So never let go of the last handle
-while holding the lock (it isn't reentrant): the worker takes its clone
-before locking, so it is dropped after the lock is released. When the last
-tab closes, `clear_document` has the worker let go of its handle too.
+**A plan instead of a queue.** Each frame, `plan_images`
+(`viewer/rendering.rs`) makes a `Plan` of what the window wants: tiles on
+screen, small previews, characters, thumbnails, tiles ahead. It *replaces* the
+last plan, so a fast scroll leaves nothing stale behind. What is being drawn or
+waits to be collected is left out, so nothing is drawn twice.
 
-**The worker** (`pdf/worker.rs`) is a named thread with a request list under
-a `Mutex` and `Condvar`:
+**Order of work** (`State::next` in `pdf/schedule.rs`): `ask` (opening, copying
+text, properties), closing, tiles on screen, characters and previews, the
+outline, then reading text for search in turns with thumbnails and tiles ahead.
+When pages have been taking over 40 ms, previews go before tiles and tiles are
+drawn one at a time, so there is something to see sooner.
 
-- Each frame, the view works out what it needs (the visible pages at the
-  current zoom level, nearest first, and the thumbnails in view) and
-  *replaces* the request list with it (`update_requests`). A scroll or a quick
-  series of key presses never leaves a queue of stale jobs.
-- Every request carries `render_generation`. Opening another document or
-  changing the page tone bumps it, and results from an older generation are
-  thrown away.
-- Finished images wake the UI through a one-shot `WakeSignal`; the view
-  collects everything that is ready in one go (`drain_completed`), so a burst
-  of pages costs one render.
+**Drawing can stop.** Pages are drawn with PDFium's progressive functions. The
+engine is poked through an `AtomicBool` when something urgent comes or the
+drawing is no longer wanted; PDFium looks at it every few hundred objects. The
+urgent work runs in the pause, and the drawing goes on or is dropped. So code
+run in a pause must not disturb the page being drawn (`Document::drawing`).
+
+**Results** belong to the plan's `epoch`, which goes up with another document or
+tone; older ones are dropped. The window is woken through its `WakeSignal` and
+collects all that is ready at once.
+
+**Opening** starts in `main.rs` before GPUI does, as setting up the GPU takes a
+few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
+(`FPDF_GetPageSizeByIndexF`), which doesn't load the pages.
 
 ## Performance rules
 
 The house rules, as Leaf keeps them:
 
-1. **Nothing slow on the UI thread.** Page rendering, the slow part, runs on
-   the worker. Text extraction and search run on the UI thread under the
-   PDFium lock: they are fast for normal documents, search is debounced by
-   160 ms while typing, and characters are extracted once per page and kept
-   for the last few pages.
-   Moving search onto the worker is the next step if long documents need it.
-2. **Hand GPUI what it uploads.** `pdf/render.rs` has PDFium render BGRA
-   straight into the buffer the `RenderImage` keeps (`PdfBitmap::from_bytes`),
-   with no bitmap of PDFium's own to copy out of, then applies the reading
-   tone to those bytes in place, in one pass. A test checks the result
-   matches PDFium's own bitmap byte for byte.
-3. **Never upload much more than is on screen.** Pages are rendered at a
-   fixed set of zoom levels, `ZOOM_BUCKETS` (50% to 400%), choosing the
-   smallest one at or above the current zoom, at the window's scale factor,
-   and never wider than 3,000 px. Thumbnails are rendered at the sidebar's
-   width in device pixels, rounded up to 40 px (`thumb_render_width`), and
-   again only when the sidebar grows past that.
-4. **Reuse instead of re-rendering.** Small zoom changes show the cached
-   image of the nearest level, scaled, while a sharper one is rendered; during
-   Ctrl + wheel zoom nothing new is requested until it has been still for
-   150 ms.
-5. **Drop stale work instead of waiting for it**: the generation number above,
-   and tasks (search, zoom settle, saving, on-screen messages) stored in
-   fields and replaced, which cancels the old one.
-6. **Free replaced images explicitly** with `cx.drop_image` whenever a cache
-   entry is replaced or evicted, so the GPU atlas doesn't only grow.
-7. **Coalesce wake-ups**: the worker's one-shot signal, and settings writes
-   debounced by 700 ms.
-8. **Bound memory, and write the bound down.** GPUI keeps every image's
-   pixels in memory as well as in the GPU atlas, so each bound counts:
-   - Rendered pages: `PAGE_CACHE_BYTES` (192 MB) of them, always keeping the
-     current page and `KEEP_NEAR` (2) either side at the current zoom. A page
-     at another zoom goes as soon as the sharp one arrives; after that, other
-     zoom levels go first, then the pages farthest from the current one.
-     Counting bytes, not pages, matters: one page at the 3,000 px cap is
-     about 47 MB.
-   - Thumbnails: `MAX_CACHED_THUMBS` (80), the nearest the sidebar's scroll
-     position and the page being read.
-   - Character boxes for selecting text: `MAX_CHAR_PAGES` (8) pages, never
-     dropping the one holding the selection.
-   - Tabs in the background keep only the page they were left on (and the
-     next) and `PARKED_THUMBS` (6) thumbnails either side, and no character
-     boxes (`TabState::trim_for_background`). Coming back shows that page at
-     once; the rest render again behind the thumbnail.
-9. **Look ahead along the reader's path**: two pages either side of the
-   visible ones are requested, nearest first. Prefer a lower-quality image to
-   a blank: a page shows the nearest cached zoom level, then its thumbnail,
-   then skeleton lines, while a sharper render is on its way.
-10. **Only build what is visible.** The page area places just the pages near
-    the viewport absolutely, from a layout computed once per zoom and view
-    mode (`viewer/layout.rs`); the thumbnail list does the same with spacers.
+1. **Nothing slow on the UI thread.** No PDFium call, no search, no file
+   access beyond the theme and settings at the start.
+2. **Hand GPUI what it uploads.** PDFium draws BGRA into a buffer that is
+   reused, and the tiles are cut from it with the reading tone applied as they
+   are copied.
+3. **Never draw or upload much more than is on screen.** Tiles are drawn at
+   exactly the size shown, so one image pixel is one screen pixel at any zoom,
+   and at 400% only the part in view exists.
+4. **Show something at once.** A page shows its tiles from before a zoom,
+   scaled, over its thumbnail, until the sharp ones are there. Previews of the
+   next `PREVIEWS_AHEAD` (3) pages are drawn early, for pages too slow to keep up
+   with scrolling. During Ctrl + wheel zoom nothing new is asked for until it has
+   been still for 150 ms.
+5. **Drop stale work instead of waiting for it**: plans, epochs, and tasks
+   (search, zoom settle, saving, on-screen messages) stored in fields and
+   replaced, which cancels the old one.
+6. **What is wanted is kept.** The same plan decides what is drawn and what may
+   go (`evict_tiles`), so nothing is drawn, evicted and drawn again.
+7. **Free images through `free_images`, nowhere else.** GPUI frees a texture
+   only in `cx.drop_image`, and while a window is being updated that skips the
+   window itself unless it is passed in. So images go to `trash`, which `render`
+   empties with the window at hand.
+8. **Keep pixels once.** GPUI keeps an image's pixels in memory after uploading
+   them. `GpuImage` swaps the image for an empty one with the same id after the
+   first paint. If the GPU is reset the textures are gone, `paint` says so, and
+   `images_lost` draws everything again.
+9. **Tiles are at least 1,024 px a side** where the page is. GPUI packs smaller
+   images together in textures it only frees whole; from that size each has its
+   own, freed at once.
+10. **Coalesce wake-ups**: the engine's one-shot signal, and settings writes
+    debounced by 700 ms.
+11. **Bound memory, and write the bound down:**
+    - Tiles: `TILE_BYTES` (96 MB), or what is on screen if that is more. Looking
+      ahead, 1.5 views the way the reader goes and 0.5 back, stays within it.
+    - Thumbnails: those wanted and `SPARE_THUMBS` (32) more.
+    - Characters: the pages wanted and `SPARE_CHARS` (6) more.
+    - The text for search: about 5 KB a page, from when the find bar opens until
+      the tab closes.
+    - PDFium: three loaded pages a document, and none after 2 s of rest.
+    - Tabs in the background: `PARKED_THUMBS` (6) thumbnails either side, and for
+      the last `PARKED_SHARP` (2) the tiles they had on screen.
+12. **Only build what is visible.** The page area places just the pages near
+    the viewport, from a layout kept until something it depends on changes
+    (`viewer/layout.rs`). The thumbnails and the outline do the same.
+
+## Search
+
+Opening the find bar has the engine read the text of every page into a
+`TextIndex`, from the current page on. Each key press searches what is there on a
+background thread, then the rest as it comes ("3 of 120+"). Results are ranges of
+characters. Where they are on the page is worked out from the characters of the
+pages on screen, so `page_text` and `page_chars` must keep one entry for each of
+PDFium's characters. Tests compare the results with PDFium's own search.
 
 ## What surrounds the pages
 
@@ -220,8 +233,10 @@ or a scroll bar dragged across one must keep going.
 
 | Need | Use |
 | --- | --- |
-| PDFium, which must stay on one thread at a time | The render worker, plus `PDFIUM_MUTEX` for the UI thread's short calls |
-| Results back from the worker | The one-shot `WakeSignal`, awaited in `cx.spawn` |
+| Page images, thumbnails, characters | A `Plan` to the engine thread, made anew each frame |
+| Those results back | The one-shot `WakeSignal`, awaited in `cx.spawn_in`, then `WindowEngine::collect` |
+| Anything else from PDFium | `engine().ask(...)` or `ask_later`, and await the `Reply` |
+| Searching text, copying files, writing settings | `cx.background_executor().spawn(...)` |
 | Timers and debouncing | `cx.background_executor().timer(...)` in a task stored on the view |
 | "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
 | A tab dragged to another window | The source window keeps the mouse while the button is down; its root's `on_mouse_up_out` finds the Leaf window under the pointer (or opens one) and reopens the file there |
@@ -303,13 +318,14 @@ panic = "abort"
 opt-level = 2
 ```
 
-The same as Still and Reel. With `panic = "abort"`, a panic on the render
-worker ends the app rather than leaving it without page images.
+The same as Still and Reel. With `panic = "abort"`, a panic on the engine
+thread ends the app rather than leaving it without pages.
 
 ## Testing
 
-- **Unit tests for everything without a window:** rendering a page through
-  PDFium (`pdf/render.rs`, which needs the library, see `LEAF_PDFIUM_DIR`),
+- **Unit tests for everything without a window:** what the engine does first,
+  and drawing, text, search and opening through PDFium, with PDFs made by
+  `pdf/fixtures.rs` (these need the library, see `LEAF_PDFIUM_DIR`),
   the page layout, what the islands and the bar cover, how tabs shrink,
   settings round trips, file URLs,
   the scroll bar geometry, the password mask's offsets, and the icon rules.

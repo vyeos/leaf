@@ -129,7 +129,11 @@ impl Settings {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let _ = fs::write(path, self.serialize());
+        // Written whole, then renamed, so it is never left half written.
+        let tmp = path.with_extension("txt.tmp");
+        if fs::write(&tmp, self.serialize()).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
     }
 
     pub fn remember_recent(&mut self, path: &Path) {

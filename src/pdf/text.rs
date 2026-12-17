@@ -1,13 +1,13 @@
-//! Text extraction: per-character boxes (for selection), search and outline.
+//! What a page says: its characters and where they are, and the outline.
 //!
-//! All positions are returned as [`NormRect`]s, fractions of the page size
-//! with the origin at the top-left, so the UI can scale them to any zoom.
+//! All positions are [`NormRect`]s, fractions of the page size with the origin
+//! at the top-left, so the UI can scale them to any zoom.
 
-use super::engine::PDFIUM_MUTEX;
-use pdfium_render::prelude::*;
+use super::document::{Document, PageHandle, utf16};
+use std::ffi::{c_double, c_int, c_void};
 
 /// A rectangle in page-relative units (0..1), origin top-left.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NormRect {
     pub left: f32,
     pub top: f32,
@@ -16,20 +16,12 @@ pub struct NormRect {
 }
 
 impl NormRect {
-    pub fn from_pdf_rect(rect: PdfRect, page_w: f32, page_h: f32) -> Self {
-        let w = page_w.max(1.0);
-        let h = page_h.max(1.0);
-        let left = (rect.left().value / w).clamp(0.0, 1.0);
-        let right = (rect.right().value / w).clamp(0.0, 1.0);
-        let top = ((h - rect.top().value) / h).clamp(0.0, 1.0);
-        let bottom = ((h - rect.bottom().value) / h).clamp(0.0, 1.0);
-
-        Self {
-            left,
-            top,
-            width: (right - left).max(0.0),
-            height: (bottom - top).max(0.0),
-        }
+    /// Between two opposite corners, whichever they are, kept on the page.
+    fn from_corners((ax, ay): (f32, f32), (bx, by): (f32, f32)) -> Self {
+        let clamp = |v: f32| v.clamp(0.0, 1.0);
+        let (left, right) = (clamp(ax.min(bx)), clamp(ax.max(bx)));
+        let (top, bottom) = (clamp(ay.min(by)), clamp(ay.max(by)));
+        Self { left, top, width: right - left, height: bottom - top }
     }
 
     pub fn center(&self) -> (f32, f32) {
@@ -37,86 +29,13 @@ impl NormRect {
     }
 }
 
-#[derive(Clone, Debug)]
+/// A character on a page. Its place in the page's list is its place in
+/// [`Document::page_text`] and in search results too; one PDFium can't name is
+/// kept as NUL, so the places agree.
+#[derive(Clone, Copy, Debug)]
 pub struct PageChar {
     pub ch: char,
     pub rect: NormRect,
-}
-
-pub fn extract_page_chars(doc: &PdfDocument, page_index: usize) -> anyhow::Result<Vec<PageChar>> {
-    let _guard = PDFIUM_MUTEX.lock().unwrap();
-    let page = doc
-        .pages()
-        .get(page_index as i32)
-        .map_err(|e| anyhow::anyhow!("Page {page_index} not found: {e}"))?;
-    let page_w = page.width().value.max(1.0);
-    let page_h = page.height().value.max(1.0);
-    let text = page.text()?;
-
-    let mut chars = Vec::new();
-    for ch in text.chars().iter() {
-        let Some(unicode) = ch.unicode_char() else {
-            continue;
-        };
-        let Ok(rect) = ch.loose_bounds().or_else(|_| ch.tight_bounds()) else {
-            continue;
-        };
-        chars.push(PageChar {
-            ch: unicode,
-            rect: NormRect::from_pdf_rect(rect, page_w, page_h),
-        });
-    }
-
-    Ok(chars)
-}
-
-/// All text on one page, in the order PDFium reports it.
-pub fn page_text(doc: &PdfDocument, page_index: usize) -> anyhow::Result<String> {
-    let _guard = PDFIUM_MUTEX.lock().unwrap();
-    let page = doc
-        .pages()
-        .get(page_index as i32)
-        .map_err(|e| anyhow::anyhow!("Page {page_index} not found: {e}"))?;
-    Ok(page.text()?.all())
-}
-
-#[derive(Clone, Debug)]
-pub struct SearchMatch {
-    pub page_index: usize,
-    pub rects: Vec<NormRect>,
-}
-
-pub fn search_document(doc: &PdfDocument, query: &str, match_case: bool) -> Vec<SearchMatch> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-
-    let _guard = PDFIUM_MUTEX.lock().unwrap();
-    let options = PdfSearchOptions::new().match_case(match_case);
-    let mut matches = Vec::new();
-
-    for (page_index, page) in doc.pages().iter().enumerate() {
-        let page_w = page.width().value.max(1.0);
-        let page_h = page.height().value.max(1.0);
-        let Ok(text) = page.text() else {
-            continue;
-        };
-        let Ok(search) = text.search(trimmed, &options) else {
-            continue;
-        };
-        for segments in search.iter(PdfSearchDirection::SearchForward) {
-            let rects: Vec<NormRect> = segments
-                .iter()
-                .map(|seg| NormRect::from_pdf_rect(seg.bounds(), page_w, page_h))
-                .collect();
-            if !rects.is_empty() {
-                matches.push(SearchMatch { page_index, rects });
-            }
-        }
-    }
-
-    matches
 }
 
 /// One entry of the document outline (bookmarks), flattened depth-first.
@@ -127,52 +46,129 @@ pub struct OutlineItem {
     pub page_index: Option<usize>,
 }
 
-pub fn load_outline(doc: &PdfDocument) -> Vec<OutlineItem> {
-    fn page_of(bookmark: &PdfBookmark) -> Option<usize> {
-        if let Some(dest) = bookmark.destination() {
-            if let Ok(idx) = dest.page_index() {
-                return Some(idx as usize);
-            }
+/// The most outline entries read, and the deepest.
+const OUTLINE_MAX: usize = 5000;
+const OUTLINE_DEPTH: usize = 16;
+
+impl Document {
+    /// Runs `f` on a page's text handle and its number of characters.
+    fn with_text<T>(&self, page: PageHandle, f: impl FnOnce(*mut c_void, c_int) -> T) -> anyhow::Result<T> {
+        // SAFETY: a loaded page; the text handle is closed before it.
+        unsafe {
+            let text = self.library.FPDFText_LoadPage(page.cast());
+            anyhow::ensure!(!text.is_null(), "The page's text could not be read");
+            let out = f(text.cast(), self.library.FPDFText_CountChars(text).max(0));
+            self.library.FPDFText_ClosePage(text);
+            Ok(out)
         }
-        if let Some(PdfAction::LocalDestination(action)) = bookmark.action() {
-            if let Ok(dest) = action.destination() {
-                if let Ok(idx) = dest.page_index() {
-                    return Some(idx as usize);
+    }
+
+    fn char_at(&self, text: *mut c_void, i: c_int) -> char {
+        // SAFETY: an open text handle and an index below its count.
+        let code = unsafe { self.library.FPDFText_GetUnicode(text.cast(), i) };
+        char::from_u32(code).unwrap_or('\0')
+    }
+
+    /// All text on one page, one `char` for each of PDFium's characters.
+    pub fn page_text(&mut self, index: usize) -> anyhow::Result<String> {
+        self.with_page(index, |doc, page| {
+            doc.with_text(page, |text, count| (0..count).map(|i| doc.char_at(text, i)).collect())
+        })?
+    }
+
+    /// Every character on a page and where it is, for selecting and
+    /// highlighting.
+    pub fn page_chars(&mut self, index: usize) -> anyhow::Result<Vec<PageChar>> {
+        self.with_page(index, |doc, page| {
+            doc.with_text(page, |text, count| {
+                let rect = |[left, top, right, bottom]: [f32; 4]| {
+                    NormRect::from_corners(doc.on_page(page, left, top), doc.on_page(page, right, bottom))
+                };
+                (0..count)
+                    .map(|i| PageChar {
+                        ch: doc.char_at(text, i),
+                        rect: doc.char_box(text, i).map(rect).unwrap_or_default(),
+                    })
+                    .collect()
+            })
+        })?
+    }
+
+    /// Where a point of the page's content is on the page as it is shown, which
+    /// may be turned or show only part of it.
+    fn on_page(&self, page: PageHandle, x: f32, y: f32) -> (f32, f32) {
+        // PDFium answers in whole pixels, so of a page drawn very large.
+        const SIZE: c_int = 1 << 20;
+        let (mut px, mut py) = (0, 0);
+        // SAFETY: a loaded page, and room for what is written.
+        unsafe {
+            let (x, y) = (x as c_double, y as c_double);
+            self.library.FPDF_PageToDevice(page.cast(), 0, 0, SIZE, SIZE, 0, x, y, &mut px, &mut py);
+        }
+        (px as f32 / SIZE as f32, py as f32 / SIZE as f32)
+    }
+
+    /// A character's left, top, right and bottom in points: as high as its
+    /// line where PDFium knows that, or else as its shape.
+    fn char_box(&self, text: *mut c_void, i: c_int) -> Option<[f32; 4]> {
+        // `FS_RECTF` has the same order.
+        let mut loose = [0f32; 4];
+        let [mut left, mut right, mut bottom, mut top] = [0f64; 4];
+        // SAFETY: an open text handle, an index below its count, and room for
+        // what is written.
+        unsafe {
+            if self.library.FPDFText_GetLooseCharBox(text.cast(), i, loose.as_mut_ptr().cast()) != 0 {
+                return Some(loose);
+            }
+            let found = self.library.FPDFText_GetCharBox(text.cast(), i, &mut left, &mut right, &mut bottom, &mut top);
+            (found != 0).then_some([left as f32, top as f32, right as f32, bottom as f32])
+        }
+    }
+
+    pub fn outline(&self) -> Vec<OutlineItem> {
+        let mut out = Vec::new();
+        self.add_bookmarks(std::ptr::null_mut(), 0, &mut out);
+        out
+    }
+
+    /// The bookmarks under `parent` (null for the top level) and theirs.
+    fn add_bookmarks(&self, parent: *mut c_void, depth: usize, out: &mut Vec<OutlineItem>) {
+        // SAFETY (all below): a valid document, and bookmarks it gave out.
+        let mut bookmark = unsafe { self.library.FPDFBookmark_GetFirstChild(self.handle.cast(), parent.cast()) };
+        // The bound also ends a broken file's endless ring of siblings.
+        while !bookmark.is_null() && out.len() < OUTLINE_MAX {
+            let title = utf16(|buf, len| unsafe { self.library.FPDFBookmark_GetTitle(bookmark, buf, len) });
+            let title = title.trim();
+            out.push(OutlineItem {
+                title: if title.is_empty() { "(untitled)".into() } else { title.into() },
+                depth,
+                page_index: self.bookmark_page(bookmark.cast()),
+            });
+            if depth < OUTLINE_DEPTH {
+                self.add_bookmarks(bookmark.cast(), depth + 1, out);
+            }
+            bookmark = unsafe { self.library.FPDFBookmark_GetNextSibling(self.handle.cast(), bookmark) };
+        }
+    }
+
+    fn bookmark_page(&self, bookmark: *mut c_void) -> Option<usize> {
+        const GO_TO: u32 = 1;
+        let (lib, doc) = (self.library, self.handle);
+        // SAFETY: a valid document and a bookmark of it; each handle is
+        // checked before it is used.
+        unsafe {
+            let mut dest = lib.FPDFBookmark_GetDest(doc.cast(), bookmark.cast());
+            if dest.is_null() {
+                let action = lib.FPDFBookmark_GetAction(bookmark.cast());
+                if action.is_null() || lib.FPDFAction_GetType(action) as u32 != GO_TO {
+                    return None;
                 }
+                dest = lib.FPDFAction_GetDest(doc.cast(), action);
             }
-        }
-        None
-    }
-
-    fn walk(bookmark: PdfBookmark, depth: usize, out: &mut Vec<OutlineItem>) {
-        if out.len() > 5000 || depth > 16 {
-            return;
-        }
-        let title = bookmark.title().unwrap_or_default().trim().to_string();
-        out.push(OutlineItem {
-            title: if title.is_empty() {
-                "(untitled)".into()
-            } else {
-                title
-            },
-            depth,
-            page_index: page_of(&bookmark),
-        });
-        for child in bookmark.iter_direct_children() {
-            walk(child, depth + 1, out);
+            if dest.is_null() {
+                return None;
+            }
+            usize::try_from(lib.FPDFDest_GetDestPageIndex(doc.cast(), dest)).ok()
         }
     }
-
-    let _guard = PDFIUM_MUTEX.lock().unwrap();
-    let mut out = Vec::new();
-    // `root()` is the first top-level bookmark. `iter_siblings()` skips the
-    // bookmark it is called on, so walk the root itself first.
-    if let Some(root) = doc.bookmarks().root() {
-        let rest = root.iter_siblings();
-        walk(root, 0, &mut out);
-        for top in rest {
-            walk(top, 0, &mut out);
-        }
-    }
-    out
 }

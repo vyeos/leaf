@@ -1,21 +1,32 @@
 //! Everything that talks to PDFium. Nothing in here knows about the UI.
 //!
-//! - [`engine`]: loading PDFium, opening documents, page sizes, metadata
-//! - [`render`]: turning a page into an image (with reading-mode tints)
-//! - [`text`]: character boxes, search, page text and the outline
-//! - [`worker`]: the background thread that renders pages on demand
+//! - [`engine`]: the thread that owns PDFium and does all of the work below
+//! - [`schedule`]: what it does next
+//! - [`library`]: finding and loading PDFium
+//! - [`document`]: opening a file, page sizes, properties
+//! - [`render`]: drawing part of a page (with reading-mode tints)
+//! - [`tiles`]: which parts pages are cut into
+//! - [`text`]: characters and where they are, and the outline
+//! - [`search`]: finding text in what was read from the pages
+//! - [`wake`]: how the engine tells a window that something is ready
 
-pub mod engine;
-pub mod render;
-pub mod text;
-pub mod worker;
+mod document;
+mod engine;
+#[cfg(test)]
+mod fixtures;
+mod library;
+mod render;
+mod schedule;
+mod search;
+mod text;
+mod tiles;
+mod wake;
 
-pub use engine::{
-    OpenError, PageSize, collect_page_sizes, document_properties, open_document,
-};
+pub use document::{OpenError, PageSize};
+pub use engine::{DocRef, OpenResult, Reply, WindowEngine, engine};
 pub use render::PageTone;
-pub use text::{
-    NormRect, OutlineItem, PageChar, SearchMatch, extract_page_chars, load_outline, page_text,
-    search_document,
-};
-pub use worker::{RenderResult, RenderWorker};
+pub use schedule::{Done, Plan};
+pub use search::{CharRange, Query, TextIndex};
+pub use text::{NormRect, OutlineItem, PageChar};
+pub use tiles::{PixelRect, Raster, TileKey};
+pub use wake::WakeSignal;

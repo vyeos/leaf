@@ -36,6 +36,8 @@ impl PdfViewer {
             .overflow_hidden()
             .map(|d| match self.open_error.clone() {
                 Some((name, message)) => d.child(self.render_error(name, message, cx)),
+                // A file is on its way: no welcome page flashing by.
+                None if self.opening > 0 => d.when(self.opening_slow, |d| d.child(kit::loading_line())),
                 None => d.child(self.render_empty(window, cx)),
             })
     }
@@ -69,8 +71,9 @@ impl PdfViewer {
         let (w, h) = self.viewport_size();
         let room = h - COLUMN_MARGIN * 2. - COLUMN_H - HEADING;
         let fit = ((room / RECENT_H).max(0.) as usize).min(RECENT_SHOWN);
+        let recent = cx.global::<Settings>().recent.iter();
         let paths: Vec<PathBuf> =
-            cx.global::<Settings>().recent.iter().filter(|p| p.exists()).take(fit).cloned().collect();
+            recent.filter(|p| !self.missing_recent.contains(*p)).take(fit).cloned().collect();
         if paths.is_empty() {
             return None;
         }

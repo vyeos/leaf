@@ -1,6 +1,6 @@
 //! Leaf: a calm, fast PDF reader.
 //!
-//! - [`pdf`]: PDFium access (opening, rendering, text, background worker)
+//! - [`pdf`]: the engine thread, the only one that uses PDFium (opening, drawing, text)
 //! - [`viewer`]: viewer state and behaviour
 //! - [`ui`]: drawing the window, plus the shared widgets
 //! - [`theme`]: the shared look, the tints over the pages, and sizes
@@ -32,7 +32,7 @@ use gpui::{
 use std::path::PathBuf;
 
 use crate::assets::Assets;
-use crate::viewer::PdfViewer;
+use crate::viewer::{Opening, PdfViewer};
 
 /// Leaf as the shared code ([`family`]) knows it.
 pub static APP: family::AppInfo =
@@ -60,6 +60,9 @@ fn main() {
         }
         instance::Instance::Alone => {}
     }
+
+    // Starting the GPU takes a while: the engine opens the files meanwhile.
+    let mut from_args = from_args.into_iter().map(|path| Opening::start(path, None)).collect::<Vec<_>>().into_iter();
 
     let app = Application::new().with_assets(Assets);
 
@@ -92,14 +95,13 @@ fn main() {
         .detach();
 
         // The command line's files, one tab each.
-        let mut from_args = from_args.into_iter();
-        let Some(window) = open_window(None, from_args.next().map(|path| (path, None)), cx) else {
+        let Some(window) = open_window(None, from_args.next(), cx) else {
             eprintln!("leaf: failed to open the main window");
             cx.quit();
             return;
         };
-        for path in from_args {
-            _ = window.update(cx, |viewer, window, cx| viewer.open_path(path, None, window, cx));
+        for opening in from_args {
+            _ = window.update(cx, |viewer, window, cx| viewer.wait_for(opening, window, cx));
         }
 
         // Files from a later launch or the system: tabs in the frontmost Leaf
@@ -116,7 +118,7 @@ fn main() {
                     let mut paths = paths.into_iter();
                     let window = match front {
                         Some(window) if paths.len() > 0 => window,
-                        _ => match open_window(None, paths.next().map(|path| (path, None)), cx) {
+                        _ => match open_window(None, paths.next().map(|path| Opening::start(path, None)), cx) {
                             Some(window) => window,
                             None => return,
                         },
@@ -136,11 +138,10 @@ fn main() {
 }
 
 /// Opens a Leaf window, centered or with its top-left corner at `origin`
-/// (in screen coordinates), showing `initial` (a path and its password) or
-/// the welcome page.
+/// (in screen coordinates), showing `initial` or the welcome page.
 pub fn open_window(
     origin: Option<Point<Pixels>>,
-    initial: Option<(std::path::PathBuf, Option<String>)>,
+    initial: Option<Opening>,
     cx: &mut App,
 ) -> Option<WindowHandle<PdfViewer>> {
     let window_size = size(px(1200.), px(720.));

@@ -3,9 +3,9 @@
 //!
 //! The viewer's own fields always hold the active tab's document. The other
 //! tabs keep theirs parked in a [`TabState`]; switching swaps the two, so a tab
-//! comes back with its scroll position as it left it. A parked tab keeps only
-//! the rendered page it was on and the thumbnails near it, so tabs in the
-//! background cost little memory.
+//! comes back with its scroll position as it left it. A parked tab keeps a few
+//! thumbnails near its page, and the last two what they had on screen as well,
+//! so tabs in the background cost little memory.
 //!
 //! A window always has at least one tab. Only a lone tab can be empty (the
 //! welcome page): opening a file there fills it, and closing the last document
@@ -15,22 +15,22 @@
 //! back from the shared settings) and closes it here. A window whose last tab
 //! leaves closes.
 
-use super::{OpenDocument, PdfViewer, ZoomMode};
-use crate::pdf::PageTone;
+use super::{OpenDocument, Opening, PdfViewer, ZoomMode, images::GpuImage, rendering::PageCache};
+use crate::pdf::{PageTone, TileKey, engine};
 use gpui::*;
 use std::{
-    collections::HashMap,
+    collections::HashSet,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Thumbnails either side of its page that a tab in the background keeps.
 const PARKED_THUMBS: usize = 6;
+/// Tabs in the background that keep what they had on screen: those left last.
+const PARKED_SHARP: usize = 2;
 
 pub struct Tab {
     /// Stable across reordering; names the tab's elements and drags.
@@ -48,7 +48,7 @@ impl Tab {
 
 /// Everything about one document that switching tabs puts away.
 pub struct TabState {
-    doc: Option<OpenDocument>,
+    pub(super) doc: Option<OpenDocument>,
     current_page: usize,
     pending_jump: Option<usize>,
     zoom: f32,
@@ -56,11 +56,11 @@ pub struct TabState {
     scroll_handle: ScrollHandle,
     thumb_scroll_handle: ScrollHandle,
     outline_scroll_handle: ScrollHandle,
-    page_cache: HashMap<(usize, u32), Arc<RenderImage>>,
-    thumb_cache: HashMap<usize, Arc<RenderImage>>,
-    page_chars_cache: HashMap<usize, Vec<crate::pdf::PageChar>>,
-    /// The tone the cached images were rendered in.
+    pub(super) cache: PageCache,
+    /// The tone the cached images were drawn in.
     tone: PageTone,
+    /// Counts up as tabs are put away.
+    parked: u64,
 }
 
 impl TabState {
@@ -74,44 +74,23 @@ impl TabState {
             scroll_handle: ScrollHandle::new(),
             thumb_scroll_handle: ScrollHandle::new(),
             outline_scroll_handle: ScrollHandle::new(),
-            page_cache: HashMap::new(),
-            thumb_cache: HashMap::new(),
-            page_chars_cache: HashMap::new(),
+            cache: PageCache::default(),
             tone,
+            parked: 0,
         }
     }
 
-    /// Lets go of what a tab in the background doesn't need: every rendered
-    /// page but the one it was left on (and the next, which two-page and
-    /// continuous views show beside it), and thumbnails beyond a few either
-    /// side. Coming back shows that page at once; the rest render again, with
-    /// the thumbnail standing in meanwhile.
-    fn trim_for_background(&mut self, cx: &mut App) {
-        let cur = self.current_page;
-        let keep_page = |idx: usize| idx == cur || idx == cur + 1;
-        let pages: Vec<_> = self.page_cache.keys().copied().filter(|&(idx, _)| !keep_page(idx)).collect();
-        for key in pages {
-            if let Some(img) = self.page_cache.remove(&key) {
-                cx.drop_image(img, None);
-            }
-        }
-        let thumbs: Vec<_> = self.thumb_cache.keys().copied().filter(|i| i.abs_diff(cur) > PARKED_THUMBS).collect();
-        for key in thumbs {
-            if let Some(img) = self.thumb_cache.remove(&key) {
-                cx.drop_image(img, None);
-            }
-        }
-        // Character boxes come back on the first click or drag.
-        self.page_chars_cache = HashMap::new();
-    }
-
-    /// Lets go of a closed tab: its images, and its document (closed under
-    /// the PDFium lock by [`crate::pdf::engine::DocHandle`] once the render
-    /// worker lets go of it too).
-    fn discard(self, cx: &mut App) {
-        for img in self.page_cache.into_values().chain(self.thumb_cache.into_values()) {
-            cx.drop_image(img, None);
-        }
+    /// Takes out the images a tab in the background doesn't need: all but the
+    /// tiles that were `on_screen` and a few thumbnails. Coming back shows that
+    /// at once; the rest is drawn again.
+    fn trim_for_background(&mut self, on_screen: &HashSet<TileKey>) -> Vec<Rc<GpuImage>> {
+        let page = self.current_page;
+        let tiles = self.cache.tiles.extract_if(|key, _| !on_screen.contains(key)).map(|(_, t)| t);
+        let thumbs = self.cache.thumbs.extract_if(|p, _| p.abs_diff(page) > PARKED_THUMBS).map(|(_, (_, t))| t);
+        let gone = tiles.chain(thumbs).collect();
+        // Characters come back on the first click or drag.
+        self.cache.chars = Default::default();
+        gone
     }
 }
 
@@ -140,9 +119,7 @@ impl PdfViewer {
         std::mem::swap(&mut self.scroll_handle, &mut state.scroll_handle);
         std::mem::swap(&mut self.thumb_scroll_handle, &mut state.thumb_scroll_handle);
         std::mem::swap(&mut self.outline_scroll_handle, &mut state.outline_scroll_handle);
-        std::mem::swap(&mut self.page_cache, &mut state.page_cache);
-        std::mem::swap(&mut self.thumb_cache, &mut state.thumb_cache);
-        std::mem::swap(&mut self.page_chars_cache, &mut state.page_chars_cache);
+        std::mem::swap(&mut self.cache, &mut state.cache);
         // Not the tone: that is the window's. `state.tone` only records what
         // the parked images were rendered in.
     }
@@ -150,14 +127,26 @@ impl PdfViewer {
     /// Puts the active tab's document away into its tab, leaving the viewer empty.
     pub(crate) fn park_active_tab(&mut self, cx: &mut App) {
         self.remember_doc_state(cx);
+        if let Some(doc) = &self.doc {
+            engine().stop_reading(&doc.handle);
+        }
+        let on_screen = self.tiles_on_screen();
         let mut state = TabState::empty(self.tone);
         self.swap_tab_state(&mut state);
-        state.trim_for_background(cx);
+        let mut gone = state.trim_for_background(&on_screen);
+        state.parked = NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed);
         self.tabs[self.active_tab].parked = Some(state);
+
+        let mut parked: Vec<_> = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).collect();
+        parked.sort_by_key(|t| std::cmp::Reverse(t.parked));
+        for tab in parked.into_iter().skip(PARKED_SHARP) {
+            gone.extend(std::mem::take(&mut tab.cache.tiles).into_values());
+        }
+        self.free_images(gone);
     }
 
-    /// Brings the active tab's parked document into the viewer and points the
-    /// render worker, the find results and the window title at it.
+    /// Brings the active tab's parked document into the viewer, with the find
+    /// results and the window title to match.
     fn unpark_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut state = self.tabs[self.active_tab].parked.take().unwrap_or_else(|| TabState::empty(self.tone));
         let stale = state.tone != self.tone;
@@ -165,22 +154,21 @@ impl PdfViewer {
         // `state` now holds the viewer's empty fields.
         drop(state);
         if stale {
-            self.clear_image_caches(cx);
+            self.clear_images();
         }
-
-        self.render_generation += 1;
-        match &self.doc {
-            Some(doc) => self.worker.set_document(self.render_generation, doc.handle.clone(), self.tone),
-            None => self.worker.clear_document(self.render_generation),
+        self.epoch += 1;
+        if self.doc.is_none() {
+            self.check_recent(cx);
         }
         self.selection = None;
+        self.press = None;
         self.is_selecting = false;
         self.open_error = None;
         self.open_menu = None;
         if matches!(self.overlay, Some(super::Overlay::Properties(_))) {
             self.overlay = None;
         }
-        self.run_search();
+        self.search_other_document(window, cx);
         self.update_window_title(window);
         self.sync_page_input(window, cx);
         self.save_soon(cx);
@@ -245,8 +233,8 @@ impl PdfViewer {
             return;
         }
         if index != self.active_tab {
-            if let Some(state) = self.tabs.remove(index).parked {
-                state.discard(cx);
+            if let Some(mut state) = self.tabs.remove(index).parked {
+                self.free_images(state.cache.take_images());
             }
             if index < self.active_tab {
                 self.active_tab -= 1;
@@ -257,8 +245,8 @@ impl PdfViewer {
 
         // The active tab: put its document away for good.
         self.park_active_tab(cx);
-        if let Some(state) = self.tabs[index].parked.take() {
-            state.discard(cx);
+        if let Some(mut state) = self.tabs[index].parked.take() {
+            self.free_images(state.cache.take_images());
         }
         if self.tabs.len() > 1 {
             self.tabs.remove(index);
@@ -324,7 +312,7 @@ impl PdfViewer {
                     });
                 }
                 None => {
-                    crate::open_window(Some(screen), Some((path, password)), cx);
+                    crate::open_window(Some(screen), Some(Opening::start(path, password)), cx);
                 }
             }
         });

@@ -3,6 +3,7 @@
 
 use gpui::{prelude::*, *};
 
+use super::document_view::paint_layers;
 use super::scrollbar::{ScrollTarget, scrollbar};
 use super::text::{Face, cut_to_width};
 use crate::family::kit::{icon, mono, segment, segments};
@@ -10,6 +11,7 @@ use crate::theme::{self, fs, r, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
     layout::{THUMB_GAP, THUMB_PAD, THUMB_SIDE_INSET},
+    rendering::{Fraction, Place},
 };
 
 /// The outline's rows, and the space around and inside them.
@@ -71,14 +73,14 @@ impl PdfViewer {
         let thumb_w = self.thumb_width();
         let paper = self.tone.paper_rgb();
 
-        let top_spacer: f32 = (0..first).map(|i| self.thumb_card_height(doc, i) + THUMB_GAP).sum();
-        let bottom_spacer: f32 = ((last + 1)..n).map(|i| self.thumb_card_height(doc, i) + THUMB_GAP).sum();
+        let top_spacer = self.thumb_y_offset(first);
+        let bottom_spacer = self.thumb_y_offset(n) - self.thumb_y_offset(last + 1);
 
         let cards = (first..=last).map(|i| {
             let img_h = self.thumb_image_height(doc, i);
             let is_current = i == self.current_page;
-            let matches = if self.search_open { self.matches_per_page.get(&i).copied().unwrap_or(0) } else { 0 };
-            let image = self.thumb_cache.get(&i).cloned();
+            let matches = if self.search_open { self.search.count_on(i) } else { 0 };
+            let image = self.cache.thumbs.get(&i).map(|(_, image)| (image.clone(), Place::Scaled(Fraction::PAGE)));
 
             div()
                 .id(("thumb", i))
@@ -100,7 +102,7 @@ impl PdfViewer {
                         .mx_auto()
                         .rounded(r(5.))
                         .bg(rgb(paper))
-                        .when_some(image, |el, image| el.child(img(image).size_full().rounded(r(5.))))
+                        .when_some(image, |el, image| el.child(paint_layers(vec![image], 5., cx)))
                         // Page number, bottom-right.
                         .child(
                             mono(11.)
@@ -161,31 +163,38 @@ impl PdfViewer {
         let Some(doc) = &self.doc else {
             return empty("Open a PDF to see its outline.").into_any_element();
         };
-        if doc.outline.is_empty() {
-            return empty("This document has no outline.").into_any_element();
-        }
+        let outline = match &doc.outline {
+            Some(outline) if outline.is_empty() => {
+                return empty("This document has no outline.").into_any_element();
+            }
+            Some(outline) => outline,
+            // Not read yet, which takes a moment at most.
+            None => return empty("").into_any_element(),
+        };
         let current = self.current_outline_index();
-        // Titles are only fitted to the row where they can be seen.
+        // Only the rows that can be seen are there: some books have thousands.
+        const STEP: f32 = ROW_H + ROW_GAP;
         let top = -f32::from(self.outline_scroll_handle.offset().y);
-        let in_view = top - ROW_H..top + self.frame.window.1;
+        let first = ((top / STEP).floor().max(0.) as usize).min(outline.len());
+        let last = (((top + self.frame.window.1) / STEP).ceil().max(0.) as usize).min(outline.len());
 
-        let items = doc.outline.iter().enumerate().map(|(i, item)| {
+        let items = (first..last).map(|i| {
+            let item = &outline[i];
             let is_current = current == Some(i);
             let page = item.page_index;
             let indent = item.depth as f32 * 14.;
             let number_w = page.map_or(0., |p| 8. + (p + 1).to_string().len() as f32 * f32::from(fs(11.)) * 0.6);
-            let title = if in_view.contains(&(i as f32 * (ROW_H + ROW_GAP))) {
-                let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-                let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
-                cut_to_width(window, &item.title, &Face::ui(weight), width)
-            } else {
-                item.title.clone()
-            };
+            let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
+            let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
+            let title = cut_to_width(window, &item.title, &Face::ui(weight), width);
             div()
                 .id(("outline", i))
+                .absolute()
+                .top(px(i as f32 * STEP))
+                .left_0()
+                .right_0()
                 .flex()
                 .items_center()
-                .flex_none()
                 .gap(px(8.))
                 .h(px(ROW_H))
                 .pr(px(ROW_PAD))
@@ -225,10 +234,13 @@ impl PdfViewer {
                     .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                     .px(px(LIST_PAD))
                     .pb(px(LIST_PAD))
-                    .flex()
-                    .flex_col()
-                    .gap(px(ROW_GAP))
-                    .children(items),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .h(px(outline.len() as f32 * STEP - ROW_GAP))
+                            .children(items),
+                    ),
             )
             .children(scrollbar(&self.outline_scroll_handle, ScrollTarget::Outline, Axis::Vertical, false, dragging, cx))
             .into_any_element()

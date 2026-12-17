@@ -41,14 +41,15 @@ impl Render for PdfViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prepare_frame(window, cx);
 
-        // Work out which pages to build and ask the worker for their images.
+        // Work out which pages to build, and ask the engine for their images.
         let layout = self.layout();
         let (_, scroll_y) = self.scroll_position();
         let (_, vh) = self.viewport_size();
         let visible: Vec<usize> = layout.visible(scroll_y, scroll_y + vh, 1).iter().map(|s| s.index).collect();
         let thumbs = (self.has_document() && self.sidebar_open && self.sidebar_tab == SidebarTab::Thumbnails)
             .then(|| self.visible_thumb_range());
-        self.request_renders(&visible, thumbs);
+        self.plan_images(&layout, thumbs);
+        self.empty_trash(window, cx);
 
         // The content: sidebar and pages (or the empty state). Focus lives in the
         // reading area inside it (see `document_view` and `stage`), not on the window
@@ -232,14 +233,8 @@ impl PdfViewer {
         self.refresh_fit_zoom(cx);
 
         if let Some(page) = self.pending_jump {
-            // Wait until the view has a real size so the fit zoom is final.
-            let laid_out = f32::from(self.scroll_handle.bounds().size.height) > 10.0;
-            if laid_out {
-                self.pending_jump = None;
-                self.jump_to_page(page, window, cx);
-            } else {
-                cx.notify();
-            }
+            self.pending_jump = None;
+            self.jump_to_page(page, window, cx);
         } else if self.view_mode != ViewMode::SinglePage {
             self.sync_current_page_from_scroll(window, cx);
         }

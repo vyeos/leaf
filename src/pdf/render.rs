@@ -1,11 +1,20 @@
-//! Rasterising pages into GPU-ready images.
+//! Drawing parts of pages into GPU-ready images.
 
+use super::{
+    document::{Document, PageHandle},
+    library::Library,
+    tiles::{PixelRect, Raster},
+};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
-use pdfium_render::prelude::*;
-use std::sync::Arc;
-
-const MAX_RENDER_WIDTH_PX: i32 = 3000;
+use std::{
+    ffi::{c_int, c_void},
+    ptr::null_mut,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// How page pixels are tinted for reading comfort.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -48,145 +57,281 @@ impl PageTone {
         }
     }
 
-    /// Recolours BGRA pixels in place.
-    fn apply(self, bgra: &mut [u8]) {
+    /// One BGRA pixel in this tone.
+    fn pixel(self, [b, g, r, a]: [u8; 4]) -> [u8; 4] {
         match self {
-            PageTone::Light => {}
+            PageTone::Light => [b, g, r, a],
             PageTone::Dark => {
                 // Invert brightness but keep hue (a blue diagram stays blue),
                 // then squeeze into a soft range: white paper becomes dark grey
                 // and black text light grey, which cuts glare.
                 const LO: i32 = 0x1F;
                 const HI: i32 = 0xDC;
-                for px in bgra.chunks_exact_mut(4) {
-                    let (b, g, r) = (px[0] as i32, px[1] as i32, px[2] as i32);
-                    let luma = (r * 299 + g * 587 + b * 114) / 1000;
-                    let shift = 255 - 2 * luma;
-                    for c in &mut px[..3] {
-                        let inverted = (*c as i32 + shift).clamp(0, 255);
-                        *c = (LO + inverted * (HI - LO) / 255) as u8;
-                    }
-                }
+                let luma = (r as i32 * 299 + g as i32 * 587 + b as i32 * 114) / 1000;
+                let shift = 255 - 2 * luma;
+                let tint = |c: u8| (LO + (c as i32 + shift).clamp(0, 255) * (HI - LO) / 255) as u8;
+                [tint(b), tint(g), tint(r), a]
             }
             PageTone::Sepia => {
-                for px in bgra.chunks_exact_mut(4) {
-                    px[0] = (px[0] as u32 * 0xD8 / 255) as u8; // B
-                    px[1] = (px[1] as u32 * 0xEC / 255) as u8; // G
-                    px[2] = (px[2] as u32 * 0xF4 / 255) as u8; // R
-                }
+                let tint = |c: u8, paper: u32| (c as u32 * paper / 255) as u8;
+                [tint(b, 0xD8), tint(g, 0xEC), tint(r, 0xF4), a]
             }
         }
     }
+
+    /// Appends a row of BGRA pixels to `out` in this tone.
+    fn copy_row(self, row: &[u8], out: &mut Vec<u8>) {
+        if self == PageTone::Light {
+            return out.extend_from_slice(row);
+        }
+        // Pages are long runs of one colour, the paper above all: work each
+        // colour out once for as long as it lasts.
+        let mut last = [0xFF; 4];
+        let mut toned = self.pixel(last);
+        out.extend(row.chunks_exact(4).flat_map(|px| {
+            if px != last {
+                last = [px[0], px[1], px[2], px[3]];
+                toned = self.pixel(last);
+            }
+            toned
+        }));
+    }
 }
 
-/// Renders one page at the given pixel width. The caller must hold
-/// [`super::PDFIUM_MUTEX`] (the render worker does).
-pub fn render_page_image(
-    doc: &PdfDocument,
-    page_index: usize,
-    target_width_px: i32,
-    tone: PageTone,
-) -> anyhow::Result<Arc<RenderImage>> {
-    let page = doc
-        .pages()
-        .get(page_index as i32)
-        .map_err(|e| anyhow::anyhow!("Page {page_index} not found: {e}"))?;
+/// `IFSDK_PAUSE`: PDFium asks it, every hundred objects or so, whether to stop
+/// for now. It says yes once `poke` is set.
+#[repr(C)]
+struct Pause {
+    version: c_int,
+    need_to_pause: unsafe extern "C" fn(*mut Pause) -> c_int,
+    poke: *const c_void,
+}
 
-    let width = target_width_px.clamp(16, MAX_RENDER_WIDTH_PX);
-    let config = PdfRenderConfig::new()
-        .set_target_width(width)
-        .set_format(PdfBitmapFormat::BGRA)
-        // pdfium-render defaults to FPDF_REVERSE_BYTE_ORDER (RGBA output). gpui's
-        // RenderImage expects BGRA, so keep pdfium's native byte order.
-        .set_reverse_byte_order(false);
-    // The height PDFium will render at for this width (as pdfium-render works
-    // it out), so the buffer can be made before rendering.
-    let scale = width as f32 / page.width().value;
-    let height = ((page.height().value * scale).round() as i32).max(1);
+unsafe extern "C" fn need_to_pause(this: *mut Pause) -> c_int {
+    // SAFETY: the `Pause` a `Drawing` owns, pointing at the flag it was given.
+    unsafe { (*(*this).poke.cast::<AtomicBool>()).load(Ordering::Relaxed) }.into()
+}
 
-    // PDFium renders straight into the buffer the texture keeps: no bitmap of
-    // its own to copy out of. BGRA rows are 4-byte aligned, so they are
-    // already tightly packed.
-    let mut bgra_bytes = vec![0u8; width as usize * height as usize * 4];
-    {
-        let mut bitmap = PdfBitmap::from_bytes(width, height, PdfBitmapFormat::BGRA, &mut bgra_bytes)?;
-        page.render_into_bitmap_with_config(&mut bitmap, &config)?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Stopped because of the poke; [`Drawing::resume`] goes on.
+    Paused,
+    Done,
+}
+
+const FPDF_ANNOT: c_int = 1;
+const BGRA: c_int = 4;
+
+/// Part of a page being drawn, in steps that a poke ends early. Dropping it
+/// gives up. The document has to outlive it, with [`Document::drawing`] set to
+/// the page: the engine sees to both.
+pub struct Drawing {
+    library: Library,
+    page: PageHandle,
+    form: *mut c_void,
+    bitmap: *mut c_void,
+    pause: Box<Pause>,
+    /// The page's place and size in the bitmap.
+    place: [c_int; 4],
+    area: PixelRect,
+    pixels: Vec<u8>,
+    started: bool,
+}
+
+impl Drawing {
+    /// Sets up to draw `area` of a page. `pixels` is a buffer to reuse.
+    pub fn new(
+        doc: &mut Document,
+        raster: Raster,
+        area: PixelRect,
+        poke: &'static AtomicBool,
+        mut pixels: Vec<u8>,
+    ) -> anyhow::Result<Self> {
+        let page = doc.page(raster.page)?;
+        pixels.resize(area.bytes(), 0);
+        let (w, h) = (area.width(), area.height());
+        // SAFETY: a buffer of exactly this size and stride, which outlives
+        // the bitmap (`drop`) and isn't touched or moved while it exists:
+        // moving the `Vec` leaves its heap block in place.
+        let bitmap = unsafe {
+            let bitmap = doc.library.FPDFBitmap_CreateEx(w, h, BGRA, pixels.as_mut_ptr().cast(), w * 4);
+            anyhow::ensure!(!bitmap.is_null(), "No bitmap of {w}x{h}");
+            doc.library.FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0xFFFF_FFFF);
+            bitmap.cast()
+        };
+        Ok(Self {
+            library: doc.library,
+            page,
+            form: doc.form,
+            bitmap,
+            pause: Box::new(Pause { version: 1, need_to_pause, poke: (poke as *const AtomicBool).cast() }),
+            place: [-area.x0, -area.y0, raster.w, raster.h],
+            area,
+            pixels,
+            started: false,
+        })
     }
-    tone.apply(&mut bgra_bytes);
 
-    let (width, height) = (width as u32, height as u32);
-    let buffer = RgbaImage::from_raw(width, height, bgra_bytes)
-        .ok_or_else(|| anyhow::anyhow!("Invalid bitmap dimensions {width}x{height}"))?;
-    Ok(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
+    /// Draws until done or poked.
+    pub fn resume(&mut self) -> anyhow::Result<Progress> {
+        const READY: c_int = 0;
+        const TO_BE_CONTINUED: c_int = 1;
+        const DONE: c_int = 2;
+        let [x, y, w, h] = self.place;
+        let pause: *mut Pause = &mut *self.pause;
+        // SAFETY: handles made in `new` and alive until `drop`.
+        let status = unsafe {
+            if self.started {
+                self.library.FPDF_RenderPage_Continue(self.page.cast(), pause.cast())
+            } else {
+                self.started = true;
+                self.library.FPDF_RenderPageBitmap_Start(
+                    self.bitmap.cast(),
+                    self.page.cast(),
+                    x,
+                    y,
+                    w,
+                    h,
+                    0,
+                    FPDF_ANNOT,
+                    pause.cast(),
+                )
+            }
+        };
+        match status {
+            DONE => {
+                if !self.form.is_null() {
+                    // SAFETY: as above. Form fields go on top.
+                    unsafe {
+                        self.library.FPDF_FFLDraw(
+                            self.form.cast(),
+                            self.bitmap.cast(),
+                            self.page.cast(),
+                            x,
+                            y,
+                            w,
+                            h,
+                            0,
+                            FPDF_ANNOT,
+                        )
+                    };
+                }
+                Ok(Progress::Done)
+            }
+            READY | TO_BE_CONTINUED => Ok(Progress::Paused),
+            _ => anyhow::bail!("The page could not be drawn"),
+        }
+    }
+
+    /// Cuts `rect` (in the page's pixels, inside the area drawn) out as an
+    /// image in `tone`.
+    pub fn cut(&self, rect: PixelRect, tone: PageTone) -> Arc<RenderImage> {
+        let stride = self.area.width() as usize * 4;
+        let left = (rect.x0 - self.area.x0) as usize * 4;
+        let top = (rect.y0 - self.area.y0) as usize;
+        let mut bytes = Vec::with_capacity(rect.bytes());
+        for row in self.pixels.chunks_exact(stride).skip(top).take(rect.height() as usize) {
+            tone.copy_row(&row[left..left + rect.width() as usize * 4], &mut bytes);
+        }
+        // GPUI takes BGRA in an image it calls RGBA.
+        let image = RgbaImage::from_raw(rect.width() as u32, rect.height() as u32, bytes);
+        Arc::new(RenderImage::new(vec![Frame::new(image.expect("as many bytes as pixels"))]))
+    }
+
+    /// Ends it and hands the buffer back.
+    pub fn into_buffer(mut self) -> Vec<u8> {
+        self.close();
+        std::mem::take(&mut self.pixels)
+    }
+
+    fn close(&mut self) {
+        if self.bitmap.is_null() {
+            return;
+        }
+        // SAFETY: handles made in `new`, let go once.
+        unsafe {
+            if self.started {
+                self.library.FPDF_RenderPage_Close(self.page.cast());
+            }
+            self.library.FPDFBitmap_Destroy(self.bitmap.cast());
+        }
+        self.bitmap = null_mut();
+    }
+}
+
+impl Drop for Drawing {
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pdf::engine::get_pdfium;
+    use crate::pdf::fixtures::{self, TestPdf};
 
-    fn red_page_doc() -> PdfDocument<'static> {
-        let pdfium = get_pdfium().unwrap();
-        let mut doc = pdfium.create_new_pdf().unwrap();
-        let mut page = doc
-            .pages_mut()
-            .create_page_at_start(PdfPagePaperSize::a4())
-            .unwrap();
-        let mut rect = PdfPagePathObject::new_rect(
-            &doc,
-            PdfRect::new_from_values(0.0, 0.0, 1000.0, 1000.0),
-            None,
-            None,
-            Some(PdfColor::new(255, 40, 10, 255)),
-        )
-        .unwrap();
-        rect.set_fill_and_stroke_mode(PdfPathFillMode::Winding, false)
-            .unwrap();
-        page.objects_mut().add_path_object(rect).unwrap();
-        drop(page);
-        doc
-    }
+    static CALM: AtomicBool = AtomicBool::new(false);
+    static POKED: AtomicBool = AtomicBool::new(true);
 
-    #[test]
-    fn rendered_page_bytes_are_bgra() {
-        let doc = red_page_doc();
-        let image = render_page_image(&doc, 0, 16, PageTone::Light).unwrap();
-        let bytes = image.as_bytes(0).unwrap();
-        // Fill colour is R=255 G=40 B=10; gpui expects BGRA.
-        assert_eq!(&bytes[..4], &[10, 40, 255, 255]);
-    }
-
-    #[test]
-    fn rendering_into_our_buffer_matches_pdfiums_own_bitmap() {
-        let doc = red_page_doc();
-        for width in [16, 123, 600] {
-            let image = render_page_image(&doc, 0, width, PageTone::Light).unwrap();
-            let page = doc.pages().get(0).unwrap();
-            let config = PdfRenderConfig::new()
-                .set_target_width(width)
-                .set_format(PdfBitmapFormat::BGRA)
-                .set_reverse_byte_order(false);
-            let bitmap = page.render_with_config(&config).unwrap();
-            let size = image.size(0);
-            assert_eq!((size.width.0, size.height.0), (bitmap.width(), bitmap.height()));
-            assert_eq!(image.as_bytes(0).unwrap(), bitmap.as_raw_bytes().as_slice());
+    fn draw(doc: &mut Document, raster: Raster, area: PixelRect, poke: &'static AtomicBool) -> (Vec<u8>, usize) {
+        let mut drawing = Drawing::new(doc, raster, area, poke, Vec::new()).unwrap();
+        let mut steps = 1;
+        while drawing.resume().unwrap() == Progress::Paused {
+            steps += 1;
         }
+        (drawing.into_buffer(), steps)
+    }
+
+    #[test]
+    fn pixels_are_bgra() {
+        fixtures::with(TestPdf::new().page("1 0.2 0 rg 0 0 612 792 re f"), |doc| {
+            let raster = Raster { page: 0, w: 16, h: 21 };
+            let (bytes, _) = draw(doc, raster, raster.rect(), &CALM);
+            assert_eq!(&bytes[..4], &[0, 51, 255, 255]);
+        });
+    }
+
+    #[test]
+    fn tiles_are_the_page_cut_up() {
+        fixtures::with(TestPdf::new().page(&fixtures::busy_page()), |doc| {
+            let raster = Raster { page: 0, w: 2448, h: 3168 };
+            let mut whole = Drawing::new(doc, raster, raster.rect(), &CALM, Vec::new()).unwrap();
+            whole.resume().unwrap();
+            for key in raster.tiles_in(raster.rect()) {
+                let (tile, _) = draw(doc, raster, key.rect(), &CALM);
+                let cut = whole.cut(key.rect(), PageTone::Light);
+                let cut = cut.as_bytes(0).unwrap();
+                assert_eq!(tile.len(), cut.len());
+                // Anti-aliasing may round differently where an edge is clipped.
+                let off = tile.iter().zip(cut).filter(|(a, b)| a.abs_diff(**b) > 8).count();
+                assert!(off * 1000 < tile.len(), "{key:?}: {off} of {} bytes differ", tile.len());
+            }
+        });
+    }
+
+    #[test]
+    fn stopping_and_going_on_draws_the_same() {
+        fixtures::with(TestPdf::new().page(&fixtures::busy_page()), |doc| {
+            let raster = Raster { page: 0, w: 612, h: 792 };
+            let (calm, once) = draw(doc, raster, raster.rect(), &CALM);
+            let (poked, steps) = draw(doc, raster, raster.rect(), &POKED);
+            assert_eq!(once, 1);
+            assert!(steps > 5, "only {steps} steps");
+            assert!(calm == poked);
+        });
     }
 
     #[test]
     fn dark_tone_turns_white_paper_dark() {
-        let mut px = [255u8, 255, 255, 255, 0, 0, 0, 255];
-        PageTone::Dark.apply(&mut px);
-        assert_eq!(&px[..3], &[0x1F, 0x1F, 0x1F]);
-        assert_eq!(&px[4..7], &[0xDC, 0xDC, 0xDC]);
+        let mut out = Vec::new();
+        PageTone::Dark.copy_row(&[255, 255, 255, 255, 0, 0, 0, 255], &mut out);
+        assert_eq!(out, [0x1F, 0x1F, 0x1F, 255, 0xDC, 0xDC, 0xDC, 255]);
     }
 
     #[test]
     fn dark_tone_keeps_hue() {
         // A mid blue (R=68 G=114 B=196), stored BGRA.
-        let mut px = [196u8, 114, 68, 255];
-        PageTone::Dark.apply(&mut px);
-        let (b, r) = (px[0], px[2]);
-        assert!(b > r + 60, "blue should stay blue, got {px:?}");
+        let [b, _, r, _] = PageTone::Dark.pixel([196, 114, 68, 255]);
+        assert!(b > r + 60, "blue should stay blue, got {b} {r}");
     }
 }

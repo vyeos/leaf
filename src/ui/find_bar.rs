@@ -52,7 +52,7 @@ impl PdfViewer {
     fn render_find_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let status = self.search_status();
         let no_results = status.as_deref() == Some("No results");
-        let has_results = !self.search_matches.is_empty();
+        let has_results = self.search.total() > 0;
 
         kit::group()
             .child(
@@ -77,12 +77,12 @@ impl PdfViewer {
             .child(
                 icon_button("find-prev", "up", false, has_results)
                     .tooltip(tip("Previous result", Some(&keys("Shift Enter"))))
-                    .on_click(cx.listener(|this, _, window, cx| this.step_search(-1, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.step_search(true, window, cx))),
             )
             .child(
                 icon_button("find-next", "down", false, has_results)
                     .tooltip(tip("Next result", Some(&keys("Enter"))))
-                    .on_click(cx.listener(|this, _, window, cx| this.step_search(1, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.step_search(false, window, cx))),
             )
             // In a row wider than the field gets, close stays at the far end.
             .when(!self.frame.islands, |d| d.child(div().flex_1()))

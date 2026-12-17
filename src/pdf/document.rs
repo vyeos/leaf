@@ -1,0 +1,295 @@
+//! An open PDF and its pages, over PDFium's C functions.
+//!
+//! Everything here belongs to the engine thread ([`super::engine`]): the raw
+//! handles make [`Document`] neither `Send` nor `Sync`, so the compiler keeps
+//! it there.
+
+use super::library::{Library, library};
+use std::{
+    ffi::{c_int, c_uchar, c_ulong, c_void},
+    fs::File,
+    io::{ErrorKind, Read, Seek, SeekFrom},
+    path::Path,
+    ptr::null_mut,
+};
+
+/// Pages kept loaded. Loading one parses its content, and a loaded page also
+/// keeps its decoded pictures, which is most of the work of showing a scan
+/// again at another place or size. The engine lets them go when idle.
+const LOADED_PAGES: usize = 3;
+
+/// Why a document could not be opened, phrased for the user.
+#[derive(Debug)]
+pub enum OpenError {
+    NotFound,
+    NeedsPassword,
+    WrongPassword,
+    Damaged,
+    Other(String),
+}
+
+impl OpenError {
+    pub fn message(&self) -> String {
+        match self {
+            OpenError::NotFound => "The file could not be found. It may have been moved or deleted.".into(),
+            OpenError::NeedsPassword => "This PDF is password-protected.".into(),
+            OpenError::WrongPassword => "Incorrect password. Try again.".into(),
+            OpenError::Damaged => "This file could not be read. It may be damaged or not a PDF.".into(),
+            OpenError::Other(msg) => msg.clone(),
+        }
+    }
+}
+
+/// Size of one page in PDF points (1/72 inch).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageSize {
+    pub width_pts: f32,
+    pub height_pts: f32,
+}
+
+/// How PDFium reads the file: as `FPDF_FILEACCESS`, with the file behind it.
+/// Read on demand rather than mapped, so other programs can still replace it.
+#[repr(C)]
+struct FileAccess {
+    len: c_ulong,
+    get_block: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_uchar, c_ulong) -> c_int,
+    param: *mut c_void,
+    file: File,
+    /// PDFium asks for a few hundred bytes at a time: read ahead.
+    ahead: Vec<u8>,
+    ahead_at: u64,
+}
+
+const READ_AHEAD: usize = 64 << 10;
+
+impl FileAccess {
+    fn read(&mut self, at: u64, out: &mut [u8]) -> std::io::Result<()> {
+        if out.len() >= READ_AHEAD {
+            self.file.seek(SeekFrom::Start(at))?;
+            return self.file.read_exact(out);
+        }
+        let end = at + out.len() as u64;
+        if at < self.ahead_at || end > self.ahead_at + self.ahead.len() as u64 {
+            self.file.seek(SeekFrom::Start(at))?;
+            self.ahead.clear();
+            (&mut self.file).take(READ_AHEAD as u64).read_to_end(&mut self.ahead)?;
+            self.ahead_at = at;
+        }
+        let from = (at - self.ahead_at) as usize;
+        let block = self.ahead.get(from..from + out.len()).ok_or(ErrorKind::UnexpectedEof)?;
+        out.copy_from_slice(block);
+        Ok(())
+    }
+}
+
+/// PDFium's callback for [`FileAccess`].
+unsafe extern "C" fn read_block(param: *mut c_void, at: c_ulong, out: *mut c_uchar, len: c_ulong) -> c_int {
+    // SAFETY: `param` is the `FileAccess` PDFium was given, alive as long as
+    // the document, and `out` has room for `len` bytes.
+    let (access, out) = unsafe { (&mut *param.cast::<FileAccess>(), std::slice::from_raw_parts_mut(out, len as usize)) };
+    #[allow(clippy::unnecessary_cast)] // `c_ulong` is 32 bits on Windows.
+    let read = access.read(at as u64, out);
+    read.is_ok().into()
+}
+
+/// A loaded page's handle.
+pub(super) type PageHandle = *mut c_void;
+
+pub struct Document {
+    pub(super) library: Library,
+    pub(super) handle: *mut c_void,
+    /// The form's handle, if the document has one; needed to draw its fields.
+    pub(super) form: *mut c_void,
+    /// `FPDF_FORMFILLINFO`, which PDFium keeps a pointer to. All zero but for
+    /// the version: no callbacks.
+    form_info: *mut [u64; 128],
+    access: *mut FileAccess,
+    /// Loaded pages, the last used at the end.
+    loaded: Vec<(usize, PageHandle)>,
+    /// A page being drawn in steps: not to be closed meanwhile.
+    pub(super) drawing: Option<usize>,
+}
+
+impl Document {
+    pub fn open(path: &Path, password: Option<&str>) -> Result<Self, OpenError> {
+        let failed = |err: std::io::Error| match err.kind() {
+            ErrorKind::NotFound => OpenError::NotFound,
+            _ => OpenError::Other(format!("Could not open the file: {err}")),
+        };
+        let file = File::open(path).map_err(failed)?;
+        let len = file.metadata().map_err(failed)?.len();
+        if len == 0 {
+            return Err(OpenError::Damaged);
+        }
+        let len = c_ulong::try_from(len).map_err(|_| OpenError::Other("This file is too large to open.".into()))?;
+        let library = library().map_err(OpenError::Other)?;
+
+        let access = Box::into_raw(Box::new(FileAccess {
+            len,
+            get_block: read_block,
+            param: null_mut(),
+            file,
+            ahead: Vec::new(),
+            ahead_at: 0,
+        }));
+        // SAFETY: `access` outlives the document: freed in `drop`, after it.
+        let handle = unsafe {
+            (*access).param = access.cast();
+            library.FPDF_LoadCustomDocument(access.cast(), password)
+        };
+        let mut doc = Self {
+            library,
+            handle: handle.cast(),
+            form: null_mut(),
+            form_info: null_mut(),
+            access,
+            loaded: Vec::new(),
+            drawing: None,
+        };
+        if doc.handle.is_null() {
+            // SAFETY: no arguments.
+            let code = unsafe { library.FPDF_GetLastError() };
+            return Err(match code {
+                4 if password.is_some() => OpenError::WrongPassword,
+                4 => OpenError::NeedsPassword,
+                2 | 3 => OpenError::Damaged,
+                5 => OpenError::Other("This PDF uses a kind of protection Leaf can't open.".into()),
+                _ => OpenError::Other("Could not open the PDF.".into()),
+            });
+        }
+
+        // SAFETY: a valid document, and a form info that outlives the form.
+        unsafe {
+            if library.FPDF_GetFormType(doc.handle.cast()) != 0 {
+                let mut info = Box::new([0u64; 128]);
+                *info.as_mut_ptr().cast::<c_int>() = 2;
+                doc.form_info = Box::into_raw(info);
+                doc.form = library.FPDFDOC_InitFormFillEnvironment(doc.handle.cast(), doc.form_info.cast()).cast();
+            }
+        }
+        Ok(doc)
+    }
+
+    pub fn page_count(&self) -> usize {
+        // SAFETY: a valid document.
+        unsafe { self.library.FPDF_GetPageCount(self.handle.cast()) }.max(0) as usize
+    }
+
+    /// Every page's size, from the page tree alone: loading the pages to ask
+    /// them would parse the whole document.
+    pub fn page_sizes(&self) -> Vec<PageSize> {
+        (0..self.page_count())
+            .map(|i| {
+                // `FS_SIZEF`: width, height.
+                let mut size = [0f32; 2];
+                // SAFETY: a valid document, and room for the two floats.
+                unsafe { self.library.FPDF_GetPageSizeByIndexF(self.handle.cast(), i as c_int, size.as_mut_ptr().cast()) };
+                PageSize { width_pts: size[0].max(1.0), height_pts: size[1].max(1.0) }
+            })
+            .collect()
+    }
+
+    /// A page, loaded if it isn't, kept for the next use.
+    pub(super) fn page(&mut self, index: usize) -> anyhow::Result<PageHandle> {
+        if let Some(at) = self.loaded.iter().position(|&(i, _)| i == index) {
+            let page = self.loaded.remove(at);
+            self.loaded.push(page);
+            return Ok(page.1);
+        }
+        while self.loaded.len() >= LOADED_PAGES {
+            let Some(at) = self.loaded.iter().position(|&(i, _)| Some(i) != self.drawing) else { break };
+            let (_, page) = self.loaded.remove(at);
+            self.close_page(page);
+        }
+        let page = self.load_page(index)?;
+        self.loaded.push((index, page));
+        Ok(page)
+    }
+
+    /// Runs `f` on a page without keeping it loaded, so reading through the
+    /// document doesn't push out the pages on screen.
+    pub(super) fn with_page<T>(&mut self, index: usize, f: impl FnOnce(&Self, PageHandle) -> T) -> anyhow::Result<T> {
+        // A page being drawn is in the middle of something: load it again.
+        let loaded = self.loaded.iter().find(|&&(i, _)| i == index && Some(i) != self.drawing);
+        if let Some(&(_, page)) = loaded {
+            return Ok(f(self, page));
+        }
+        let page = self.load_page(index)?;
+        let out = f(self, page);
+        self.close_page(page);
+        Ok(out)
+    }
+
+    /// Lets go of the loaded pages and the pictures they keep.
+    pub(super) fn unload_pages(&mut self) {
+        for (_, page) in std::mem::take(&mut self.loaded) {
+            self.close_page(page);
+        }
+    }
+
+    fn load_page(&self, index: usize) -> anyhow::Result<PageHandle> {
+        // SAFETY: a valid document; a bad index gives null.
+        let page = unsafe { self.library.FPDF_LoadPage(self.handle.cast(), index as c_int) };
+        anyhow::ensure!(!page.is_null(), "Page {index} could not be loaded");
+        Ok(page.cast())
+    }
+
+    fn close_page(&self, page: PageHandle) {
+        // SAFETY: a page this document loaded, closed once.
+        unsafe { self.library.FPDF_ClosePage(page.cast()) };
+    }
+
+    /// Title, author and similar, for the properties dialog.
+    pub fn properties(&self) -> Vec<(&'static str, String)> {
+        const TAGS: [(&str, &str); 8] = [
+            ("Title", "Title"),
+            ("Author", "Author"),
+            ("Subject", "Subject"),
+            ("Keywords", "Keywords"),
+            ("Creator", "Creator"),
+            ("Producer", "Producer"),
+            ("Created", "CreationDate"),
+            ("Modified", "ModDate"),
+        ];
+        TAGS.into_iter()
+            .filter_map(|(label, tag)| {
+                // SAFETY: `utf16` passes a buffer and its true length.
+                let value = utf16(|buf, len| unsafe { self.library.FPDF_GetMetaText(self.handle.cast(), tag, buf, len) });
+                let value = value.trim().to_string();
+                (!value.is_empty()).then_some((label, value))
+            })
+            .collect()
+    }
+}
+
+/// Reads a string from a PDFium function that fills a buffer with UTF-16 and
+/// returns the length in bytes it needs, the ending zero included.
+pub(super) fn utf16(read: impl Fn(*mut c_void, c_ulong) -> c_ulong) -> String {
+    let bytes = read(null_mut(), 0) as usize;
+    if bytes <= 2 {
+        return String::new();
+    }
+    let mut units = vec![0u16; bytes.div_ceil(2)];
+    read(units.as_mut_ptr().cast(), (units.len() * 2) as c_ulong);
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+}
+
+impl Drop for Document {
+    fn drop(&mut self) {
+        self.unload_pages();
+        // SAFETY: each made in `open`, let go once, in the reverse order.
+        unsafe {
+            if !self.form.is_null() {
+                self.library.FPDFDOC_ExitFormFillEnvironment(self.form.cast());
+            }
+            if !self.handle.is_null() {
+                self.library.FPDF_CloseDocument(self.handle.cast());
+            }
+            if !self.form_info.is_null() {
+                drop(Box::from_raw(self.form_info));
+            }
+            drop(Box::from_raw(self.access));
+        }
+    }
+}

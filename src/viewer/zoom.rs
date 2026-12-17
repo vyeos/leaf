@@ -162,7 +162,8 @@ impl PdfViewer {
             }
         }
 
-        // Hold off re-rendering until the zoom settles, showing scaled images.
+        // Hold off drawing until the zoom settles, showing scaled images, if
+        // there are any (see `plan_images`).
         self.zoom_generation += 1;
         let generation = self.zoom_generation;
         self.is_zooming = true;

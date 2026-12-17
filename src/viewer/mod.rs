@@ -7,7 +7,8 @@
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
 //! - [`zoom`]: zoom levels, fit width / fit page, anchored zoom
-//! - [`rendering`]: image caches and requests to the render worker
+//! - [`rendering`]: what the engine should draw, and the images kept
+//! - [`images`]: images that are only on the GPU
 //! - [`search`]: the find bar
 //! - [`selection`]: text selection and copying
 //! - [`keys`]: shortcuts and the page-number box
@@ -16,11 +17,12 @@
 
 pub mod chrome;
 pub mod document;
+pub mod images;
 pub mod keys;
 pub mod layout;
 mod navigation;
 mod persistence;
-mod rendering;
+pub mod rendering;
 mod search;
 mod selection;
 pub mod tabs;
@@ -28,15 +30,22 @@ pub mod zoom;
 
 use crate::{
     family::panel::{Closed, Page, Settings as FamilySettings},
-    pdf::{OutlineItem, PageChar, PageSize, PageTone, RenderWorker, SearchMatch},
+    pdf::{DocRef, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
     settings::Settings,
     theme::size,
     ui::{input::TextInput, scrollbar::ScrollDrag},
 };
 use gpui::*;
-use crate::pdf::engine::DocHandle;
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+pub use document::Opening;
 pub use layout::{Frame, Layout};
 pub use selection::TextSelection;
 pub use tabs::{DraggedTab, Tab};
@@ -122,13 +131,19 @@ pub struct OpenDocument {
     /// File size in bytes, as of opening.
     pub bytes: u64,
     pub password: Option<String>,
-    /// Shared with the render worker; see [`DocHandle`].
-    pub handle: Arc<DocHandle>,
+    /// Keeps it open in the engine.
+    pub handle: DocRef,
     pub page_sizes: Vec<PageSize>,
+    /// The heights of all pages before each, if every page were 1 wide: where
+    /// its thumbnail starts. One more than there are pages.
+    pub heights_above: Vec<f64>,
     /// Largest page width/height in points, used by the fit modes.
     pub max_width_pts: f32,
     pub max_height_pts: f32,
-    pub outline: Vec<OutlineItem>,
+    /// `None` until the engine has read it, soon after opening.
+    pub outline: Option<Vec<OutlineItem>>,
+    /// The text, for searching, once the find bar has been opened.
+    pub text: Option<Arc<TextIndex>>,
 }
 
 impl OpenDocument {
@@ -151,8 +166,12 @@ pub struct PdfViewer {
     pub(crate) outline_scroll_handle: ScrollHandle,
 
     pub(crate) doc: Option<OpenDocument>,
-    /// Bumped whenever rendered images go stale (new file, new tone).
-    pub(crate) render_generation: u64,
+    /// Files on their way from the engine, and whether that is taking long
+    /// enough to say so.
+    pub(crate) opening: usize,
+    pub(crate) opening_slow: bool,
+    /// Recent files that are gone, as of the last look.
+    pub(crate) missing_recent: HashSet<PathBuf>,
     pub(crate) current_page: usize,
     /// Page to scroll to once the next layout (with final zoom) is known.
     pub(crate) pending_jump: Option<usize>,
@@ -174,11 +193,22 @@ pub struct PdfViewer {
     pub(crate) sidebar_tab: SidebarTab,
     pub(crate) resizing_sidebar: bool,
 
-    // Rendering
-    pub(crate) worker: RenderWorker,
-    pub(crate) page_cache: HashMap<(usize, u32), Arc<RenderImage>>,
-    pub(crate) thumb_cache: HashMap<usize, Arc<RenderImage>>,
-    pub(crate) page_chars_cache: HashMap<usize, Vec<PageChar>>,
+    // Drawing pages (see `rendering`)
+    pub(crate) engine: WindowEngine,
+    /// The engine's way of saying that something is ready.
+    pub(crate) signal: Arc<WakeSignal>,
+    /// Goes up whenever the images go stale (another file or tone).
+    pub(crate) epoch: u64,
+    pub(crate) cache: rendering::PageCache,
+    /// Images whose textures go when the window next draws.
+    pub(crate) trash: Vec<Arc<RenderImage>>,
+    pub(crate) last_layout: RefCell<Option<(layout::LayoutKey, Rc<Layout>)>>,
+    pub(crate) last_scroll_y: f32,
+    pub(crate) going_up: bool,
+    /// Since when part of what is on screen has been missing.
+    pub(crate) drawing_since: Option<Instant>,
+    /// Since when a page on screen has had nothing at all to show.
+    pub(crate) blank_since: Option<Instant>,
     pub(crate) is_zooming: bool,
     pub(crate) zoom_generation: u64,
     pub(crate) _zoom_task: Option<Task<()>>,
@@ -191,14 +221,11 @@ pub struct PdfViewer {
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) search_query: String,
     pub(crate) search_match_case: bool,
-    pub(crate) search_matches: Vec<SearchMatch>,
-    pub(crate) matches_per_page: HashMap<usize, usize>,
-    pub(crate) active_match: Option<usize>,
-    pub(crate) search_pending: bool,
-    pub(crate) _search_task: Option<Task<()>>,
+    pub(crate) search: search::Search,
 
     // Text selection
     pub(crate) selection: Option<TextSelection>,
+    pub(crate) press: Option<selection::Press>,
     pub(crate) is_selecting: bool,
 
     /// Why the last file failed to open, shown in place of the welcome page
@@ -237,8 +264,8 @@ pub struct PdfViewer {
 }
 
 impl PdfViewer {
-    /// A new window's viewer, opening `initial` (a path and its password) if given.
-    pub fn new(initial: Option<(PathBuf, Option<String>)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// A new window's viewer, showing `initial` once it is open.
+    pub fn new(initial: Option<Opening>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
@@ -271,11 +298,12 @@ impl PdfViewer {
             cx.subscribe_in(&password_input, window, Self::on_password_input_event),
         ];
 
-        let (worker, signal) = RenderWorker::spawn();
-        let render_task = cx.spawn(async move |this, cx| {
+        let (engine, signal) = engine().window();
+        let woken = signal.clone();
+        let render_task = cx.spawn_in(window, async move |this, cx| {
             loop {
-                signal.wait().await;
-                if this.update(cx, |viewer, cx| viewer.collect_rendered_images(cx)).is_err() {
+                woken.wait().await;
+                if this.update_in(cx, |viewer, window, cx| viewer.collect_done(window, cx)).is_err() {
                     break;
                 }
             }
@@ -290,7 +318,9 @@ impl PdfViewer {
             thumb_scroll_handle: ScrollHandle::new(),
             outline_scroll_handle: ScrollHandle::new(),
             doc: None,
-            render_generation: 0,
+            opening: 0,
+            opening_slow: false,
+            missing_recent: HashSet::new(),
             current_page: 0,
             pending_jump: None,
             zoom: 1.0,
@@ -304,10 +334,16 @@ impl PdfViewer {
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,
             resizing_sidebar: false,
-            worker,
-            page_cache: HashMap::new(),
-            thumb_cache: HashMap::new(),
-            page_chars_cache: HashMap::new(),
+            engine,
+            signal,
+            epoch: 0,
+            cache: Default::default(),
+            trash: Vec::new(),
+            last_layout: RefCell::new(None),
+            last_scroll_y: 0.0,
+            going_up: false,
+            drawing_since: None,
+            blank_since: None,
             is_zooming: false,
             zoom_generation: 0,
             _zoom_task: None,
@@ -316,12 +352,9 @@ impl PdfViewer {
             search_input,
             search_query: String::new(),
             search_match_case: false,
-            search_matches: Vec::new(),
-            matches_per_page: HashMap::new(),
-            active_match: None,
-            search_pending: false,
-            _search_task: None,
+            search: Default::default(),
             selection: None,
+            press: None,
             is_selecting: false,
             open_error: None,
             overlay: None,
@@ -344,8 +377,9 @@ impl PdfViewer {
         };
 
         // Without a file, start on the welcome page, which lists recent files.
-        if let Some((path, password)) = initial {
-            viewer.open_path(path, password, window, cx);
+        match initial {
+            Some(opening) => viewer.wait_for(opening, window, cx),
+            None => viewer.check_recent(cx),
         }
 
         viewer

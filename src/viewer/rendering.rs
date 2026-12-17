@@ -1,215 +1,468 @@
-//! Image caches and what to ask the render worker for.
+//! What to ask the engine to draw, and the images kept.
 //!
-//! Pages are rendered at a handful of fixed zoom "buckets" so small zoom
-//! changes reuse existing images (scaled) instead of re-rendering. While a
-//! sharper image is on its way, the nearest cached one (or the thumbnail) is
-//! shown, so pages never flash blank.
+//! Pages are drawn at exactly the size they are shown, in tiles, and only the
+//! tiles in and near the view. While one is on its way, the same part of the
+//! page from before a zoom (scaled) or the page's thumbnail stands in, so pages
+//! never flash blank.
+//!
+//! One plan, made each frame, decides both what is drawn and what is kept:
+//! whatever it asks for stays, so nothing is drawn only to be thrown away and
+//! asked for again.
 
 use super::{
-    PdfViewer,
-    layout::PX_PER_PT,
+    PdfViewer, ViewMode,
+    images::GpuImage,
+    layout::{Layout, PageSlot},
 };
-use crate::pdf::RenderResult;
+use crate::pdf::{Done, PageChar, PixelRect, Plan, Raster, TileKey};
 use gpui::*;
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+    time::Instant,
+};
 
-/// Render resolutions, as zoom factors. The smallest one at or above the
-/// current zoom is used.
-const ZOOM_BUCKETS: [f32; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0];
-/// Bytes of rendered pages kept (BGRA, 4 bytes a pixel; GPUI holds each in
-/// memory as well as in the GPU atlas). That is about 25 Letter pages at 100%
-/// on a 150% display, or 4 at the 3000 px render cap.
-const PAGE_CACHE_BYTES: usize = 192 << 20;
-/// Pages this close to the current one, at the current zoom, are kept even
-/// past [`PAGE_CACHE_BYTES`]: they are on screen or next.
-const KEEP_NEAR: usize = 2;
-/// Thumbnails kept: those around the sidebar's scroll position and around the
-/// page being read. A Letter page 300 px wide is about 0.5 MB.
-const MAX_CACHED_THUMBS: usize = 80;
+/// Bytes of tiles kept (four a pixel, on the GPU only). What is on screen is
+/// kept whatever it takes: 33 MB for a 4K screen, and up to twice that with
+/// the rest of its tiles.
+const TILE_BYTES: usize = 96 << 20;
+/// How far past the view to draw, in views: the way the reader is going, and
+/// the other way.
+const AHEAD: f32 = 1.5;
+const BEHIND: f32 = 0.5;
+/// Pages past the view with a small image to stand in for them.
+const PREVIEWS_AHEAD: usize = 3;
+/// Thumbnails kept beyond those wanted now. A Letter page 300 px wide is about
+/// 0.5 MB.
+const SPARE_THUMBS: usize = 32;
+/// Pages whose characters are kept beyond those wanted now, at 20 bytes each
+/// for a few thousand characters.
+const SPARE_CHARS: usize = 6;
+/// Pages on screen whose characters are fetched before anyone selects.
+const CHARS_AHEAD: usize = 4;
+
+/// The images and characters of one document.
+#[derive(Default)]
+pub struct PageCache {
+    pub tiles: HashMap<TileKey, Rc<GpuImage>>,
+    /// By page, with the width each was drawn at.
+    pub thumbs: HashMap<usize, (i32, Rc<GpuImage>)>,
+    pub chars: HashMap<usize, Arc<[PageChar]>>,
+    /// Pages that can't be drawn.
+    pub failed: HashSet<usize>,
+}
+
+impl PageCache {
+    /// Takes out every image.
+    pub fn take_images(&mut self) -> Vec<Rc<GpuImage>> {
+        let thumbs = std::mem::take(&mut self.thumbs).into_values().map(|(_, image)| image);
+        std::mem::take(&mut self.tiles).into_values().chain(thumbs).collect()
+    }
+
+    fn has_page(&self, page: usize) -> bool {
+        self.tiles.keys().any(|k| k.raster.page == page)
+    }
+}
+
+/// Where a layer of a page goes: its place in device pixels at the page's
+/// current size, or in fractions of the page when it is scaled to fit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Exact(PixelRect),
+    Scaled(Fraction),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fraction {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+impl Fraction {
+    pub const PAGE: Self = Self { x0: 0., y0: 0., x1: 1., y1: 1. };
+
+    fn of(rect: PixelRect, raster: Raster) -> Self {
+        let (w, h) = (raster.w as f32, raster.h as f32);
+        Self { x0: rect.x0 as f32 / w, y0: rect.y0 as f32 / h, x1: rect.x1 as f32 / w, y1: rect.y1 as f32 / h }
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.x0 < other.x1 && other.x0 < self.x1 && self.y0 < other.y1 && other.y0 < self.y1
+    }
+}
+
+/// The part of the content in view, in logical pixels.
+#[derive(Clone, Copy)]
+struct View {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl View {
+    /// The part of a page it shows, in the page's device pixels, with `above`
+    /// and `below` added to the view. `None` if it doesn't touch the page.
+    fn on(&self, slot: &PageSlot, raster: Raster, above: f32, below: f32) -> Option<PixelRect> {
+        let scale = raster.w as f32 / slot.w;
+        let clip =
+            |from: f32, to: f32, len: i32| (((from * scale).floor() as i32).max(0), ((to * scale).ceil() as i32).min(len));
+        let (x0, x1) = clip(self.x - slot.x, self.x + self.w - slot.x, raster.w);
+        let (y0, y1) = clip(self.y - above - slot.y, self.y + self.h + below - slot.y, raster.h);
+        (x0 < x1 && y0 < y1).then_some(PixelRect { x0, y0, x1, y1 })
+    }
+}
+
+/// A page on screen, and the part of it that is.
+struct OnScreen {
+    raster: Raster,
+    area: PixelRect,
+}
+
+impl OnScreen {
+    fn tiles(&self) -> impl Iterator<Item = TileKey> {
+        self.raster.tiles_in(self.area)
+    }
+}
 
 impl PdfViewer {
-    pub(crate) fn render_zoom(&self) -> f32 {
-        ZOOM_BUCKETS
-            .into_iter()
-            .find(|&b| b >= self.zoom - 0.01)
-            .unwrap_or(ZOOM_BUCKETS[ZOOM_BUCKETS.len() - 1])
+    /// A page as drawn at the current zoom.
+    fn raster(&self, slot: &PageSlot) -> Raster {
+        Raster::new(slot.index, slot.w * self.scale_factor, slot.h * self.scale_factor)
     }
 
-    pub(crate) fn zoom_bucket(&self) -> u32 {
-        (self.render_zoom() * 100.0).round() as u32
+    fn view(&self) -> View {
+        let (x, y) = self.scroll_position();
+        let (w, h) = self.viewport_size();
+        View { x, y, w, h }
     }
 
-    pub(crate) fn clear_image_caches(&mut self, cx: &mut Context<Self>) {
-        for (_, img) in self.page_cache.drain() {
-            cx.drop_image(img, None);
-        }
-        for (_, img) in self.thumb_cache.drain() {
-            cx.drop_image(img, None);
+    /// The tiles there are of what is on screen.
+    pub(crate) fn tiles_on_screen(&self) -> HashSet<TileKey> {
+        let view = self.view();
+        let layout = self.layout();
+        let pages = layout.visible(view.y, view.y + view.h, 0).iter();
+        pages
+            .filter_map(|slot| {
+                let raster = self.raster(slot);
+                Some(raster.tiles_in(view.on(slot, raster, 0., 0.)?))
+            })
+            .flatten()
+            .filter(|key| self.cache.tiles.contains_key(key))
+            .collect()
+    }
+
+    /// Hands images back to GPUI so their textures are freed, when this window
+    /// next draws. Nothing else may let go of a [`GpuImage`]: a texture is only
+    /// freed by [`App::drop_image`], which can't reach the window being updated
+    /// (where most code here runs) unless it is given it.
+    pub(crate) fn free_images(&mut self, images: impl IntoIterator<Item = Rc<GpuImage>>) {
+        self.trash.extend(images.into_iter().map(|i| i.image()));
+    }
+
+    pub(crate) fn empty_trash(&mut self, window: &mut Window, cx: &mut App) {
+        for image in self.trash.drain(..) {
+            cx.drop_image(image, Some(window));
         }
     }
 
-    /// Takes finished images from the worker into the caches.
-    pub(crate) fn collect_rendered_images(&mut self, cx: &mut Context<Self>) {
-        let results = self.worker.drain_completed();
-        if results.is_empty() {
-            return;
-        }
+    /// Forgets every image of the document on screen.
+    pub(crate) fn clear_images(&mut self) {
+        let images = self.cache.take_images();
+        self.free_images(images);
+    }
 
-        let generation = self.render_generation;
-        let target_bucket = self.zoom_bucket();
-        let mut changed = false;
-        for item in results {
+    /// The GPU lost its textures: draw everything again.
+    pub(crate) fn images_lost(&mut self, cx: &mut Context<Self>) {
+        self.clear_images();
+        let parked: Vec<_> = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).flat_map(|t| t.cache.take_images()).collect();
+        self.free_images(parked);
+        self.epoch += 1;
+        cx.notify();
+    }
+
+    /// Takes what the engine has ready.
+    pub(crate) fn collect_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let done = self.engine.collect();
+        let changed = !done.is_empty();
+        for item in done {
             match item {
-                RenderResult::Page {
-                    generation: g,
-                    page_index,
-                    zoom_bucket,
-                    image,
-                } if g == generation && zoom_bucket == target_bucket => {
-                    if let Some(old) = self.page_cache.insert((page_index, zoom_bucket), image) {
-                        cx.drop_image(old, None);
-                    }
-                    changed = true;
+                Done::Tile(key, image) => {
+                    let old = self.cache.tiles.insert(key, Rc::new(GpuImage::new(image)));
+                    self.free_images(old);
                 }
-                RenderResult::Thumb {
-                    generation: g,
-                    page_index,
-                    image,
-                } if g == generation => {
-                    if let Some(old) = self.thumb_cache.insert(page_index, image) {
-                        cx.drop_image(old, None);
-                    }
-                    changed = true;
+                Done::Thumb(raster, image) => {
+                    let old = self.cache.thumbs.insert(raster.page, (raster.w, Rc::new(GpuImage::new(image))));
+                    self.free_images(old.map(|(_, t)| t));
                 }
-                RenderResult::Page { image, .. } | RenderResult::Thumb { image, .. } => {
-                    cx.drop_image(image, None);
+                Done::Chars(page, chars) => {
+                    self.cache.chars.insert(page, chars);
+                    self.chars_arrived(page, window, cx);
+                }
+                Done::Failed(page) => {
+                    self.cache.failed.insert(page);
                 }
             }
         }
-
-        self.evict_far_pages(target_bucket, cx);
-        self.evict_far_thumbs(cx);
+        self.search_more(window, cx);
         if changed {
             cx.notify();
         }
     }
 
-    /// Keeps the cache within [`PAGE_CACHE_BYTES`]. A page at another zoom is
-    /// dropped as soon as the page is there at the current one (it was only a
-    /// stand-in); after that, wrong-zoom and far-away pages go first.
-    fn evict_far_pages(&mut self, target_bucket: u32, cx: &mut Context<Self>) {
-        let cur = self.current_page;
-        let sharp: HashSet<usize> = self
-            .page_cache
-            .keys()
-            .filter(|&&(_, b)| b == target_bucket)
-            .map(|&(idx, _)| idx)
+    /// Plans this frame: what the engine should draw, nearest first, and what
+    /// can go. `thumbs`: the first and last thumbnail the sidebar shows.
+    pub(crate) fn plan_images(&mut self, layout: &Layout, thumbs: Option<(usize, usize)>) {
+        let Some(doc) = &self.doc else { return };
+        let view = self.view();
+        if view.y != self.last_scroll_y {
+            self.going_up = view.y < self.last_scroll_y;
+            self.last_scroll_y = view.y;
+        }
+
+        // What is on screen.
+        let reading = view.y + view.h * 0.3;
+        let distance = |slot: &PageSlot| (slot.y - reading).max(reading - slot.y - slot.h).max(0.);
+        let mut slots: Vec<&PageSlot> = layout.visible(view.y, view.y + view.h, 0).iter().collect();
+        slots.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        let on_screen: Vec<OnScreen> = slots
+            .into_iter()
+            .filter_map(|slot| {
+                let raster = self.raster(slot);
+                view.on(slot, raster, 0., 0.).map(|area| OnScreen { raster, area })
+            })
             .collect();
-        let mut keys: Vec<(usize, u32)> = self.page_cache.keys().copied().collect();
-        keys.sort_by_key(|&(idx, b)| (b != target_bucket, idx.abs_diff(cur)));
-        let mut total = 0usize;
-        for key @ (idx, bucket) in keys {
-            let bytes = self.page_cache[&key].as_bytes(0).map_or(0, <[u8]>::len);
-            let superseded = bucket != target_bucket && sharp.contains(&idx);
-            let near = bucket == target_bucket && idx.abs_diff(cur) <= KEEP_NEAR;
-            if !superseded && (near || total + bytes <= PAGE_CACHE_BYTES) {
-                total += bytes;
-            } else if let Some(old) = self.page_cache.remove(&key) {
-                cx.drop_image(old, None);
+        let visible: Vec<TileKey> = on_screen.iter().flat_map(OnScreen::tiles).collect();
+        if self.is_zooming && !on_screen.iter().any(|p| self.cache.has_page(p.raster.page)) {
+            // Nothing to stretch meanwhile, so don't wait for the zoom to settle.
+            self.is_zooming = false;
+        }
+
+        // What comes next, as far as there is room for it.
+        let mut wanted: HashSet<TileKey> = visible.iter().copied().collect();
+        let mut room = TILE_BYTES.saturating_sub(visible.iter().map(|k| k.rect().bytes()).sum());
+        let mut ahead: Vec<TileKey> = Vec::new();
+        if !self.is_zooming {
+            for key in self.next_tiles(layout, view, on_screen.first().map(|p| p.raster.page)) {
+                if wanted.contains(&key) {
+                    continue;
+                }
+                match room.checked_sub(key.rect().bytes()) {
+                    Some(left) => room = left,
+                    None => break,
+                }
+                wanted.insert(key);
+                ahead.push(key);
             }
         }
-    }
 
-    /// Keeps the thumbnail cache bounded, dropping those farthest from both
-    /// the sidebar's scroll position and the page being read.
-    fn evict_far_thumbs(&mut self, cx: &mut Context<Self>) {
-        if self.thumb_cache.len() <= MAX_CACHED_THUMBS {
-            return;
-        }
-        let cur = self.current_page;
-        let (first, last) = self.visible_thumb_range();
-        let sidebar = (first + last) / 2;
-        let mut keys: Vec<usize> = self.thumb_cache.keys().copied().collect();
-        keys.sort_by_key(|&i| i.abs_diff(cur).min(i.abs_diff(sidebar)));
-        for key in keys.into_iter().skip(MAX_CACHED_THUMBS) {
-            if let Some(old) = self.thumb_cache.remove(&key) {
-                cx.drop_image(old, None);
-            }
-        }
-    }
-
-    /// Whether a thumbnail at least `width` device pixels wide is cached.
-    fn has_thumb(&self, page_index: usize, width: i32) -> bool {
-        self.thumb_cache
-            .get(&page_index)
-            .is_some_and(|img| img.size(0).width.0 >= width)
-    }
-
-    /// Tells the worker which pages and thumbnails are needed for this frame.
-    pub(crate) fn request_renders(
-        &self,
-        visible: &[usize],
-        thumb_range: Option<(usize, usize)>,
-    ) {
-        let Some(doc) = &self.doc else {
-            return;
+        // Small images: the sidebar's, and stand-ins for the pages on screen and
+        // the next to come, as slow pages aren't ready before they are reached.
+        let thumb_w = self.thumb_render_width() as f32;
+        let thumb = |page: usize| {
+            let size = doc.page_sizes[page];
+            Raster::new(page, thumb_w, thumb_w * size.height_pts / size.width_pts)
         };
-        let bucket = self.zoom_bucket();
-        let render_scale = PX_PER_PT * self.render_zoom() * self.scale_factor;
-
-        let mut pages: Vec<(usize, u32, i32)> = if self.is_zooming {
-            Vec::new()
-        } else {
-            visible
-                .iter()
-                .copied()
-                .filter(|i| !self.page_cache.contains_key(&(*i, bucket)))
-                .map(|i| {
-                    let w = doc.page_sizes[i].width_pts * render_scale;
-                    (i, bucket, w.round().max(100.0) as i32)
-                })
-                .collect()
-        };
-        pages.sort_by_key(|&(i, _, _)| i.abs_diff(self.current_page));
-
-        // Always keep the current page's thumbnail ready as a fallback, even
-        // with the sidebar closed.
-        let thumb_w = self.thumb_render_width();
-        let mut thumbs: Vec<(usize, i32)> = Vec::new();
-        if let Some((first, last)) = thumb_range {
-            let center = (first + last) / 2;
-            thumbs.extend(
-                (first..=last)
-                    .filter(|&i| !self.has_thumb(i, thumb_w))
-                    .map(|i| (i, thumb_w)),
-            );
-            thumbs.sort_by_key(|&(i, _)| i.abs_diff(center));
+        let mut previews: Vec<Raster> = on_screen.iter().map(|p| thumb(p.raster.page)).collect();
+        let (first, last) = previews.iter().fold((usize::MAX, 0), |(a, b), t| (a.min(t.page), b.max(t.page)));
+        if !previews.is_empty() {
+            let next = (1..=PREVIEWS_AHEAD).filter_map(|d| match self.going_up {
+                true => first.checked_sub(d),
+                false => Some(last + d).filter(|&page| page < doc.page_count()),
+            });
+            previews.extend(next.map(thumb));
         }
-        for &i in visible {
-            if !self.has_thumb(i, thumb_w) && !thumbs.iter().any(|t| t.0 == i) {
-                thumbs.push((i, thumb_w));
-            }
+        let mut side: Vec<Raster> = Vec::new();
+        if let Some((first, last)) = thumbs {
+            side.extend((first..=last).map(thumb));
+            side.sort_by_key(|t| t.page.abs_diff((first + last) / 2));
         }
-        self.worker
-            .update_requests(self.render_generation, bucket, pages, thumbs);
-    }
 
-    /// The page has an image at the current zoom (not a scaled stand-in).
-    pub(crate) fn has_sharp_page(&self, page_index: usize) -> bool {
-        self.page_cache.contains_key(&(page_index, self.zoom_bucket()))
-    }
+        // Characters: where someone is waiting first.
+        let pages = || on_screen.iter().map(|p| p.raster.page);
+        let mut chars: Vec<usize> = Vec::new();
+        chars.extend(self.press.as_ref().map(|p| p.page));
+        chars.extend(self.selection.map(|s| s.page_index));
+        chars.extend(self.search.target.map(|(page, _)| page));
+        chars.extend(pages().filter(|&i| self.search_open && self.search.count_on(i) > 0));
+        chars.extend(pages().take(CHARS_AHEAD));
+        let mut seen = HashSet::new();
+        chars.retain(|page| seen.insert(*page));
 
-    /// The sharpest image we have for a page right now.
-    pub(crate) fn best_page_image(&self, page_index: usize) -> Option<Arc<RenderImage>> {
-        let bucket = self.zoom_bucket();
-        if let Some(exact) = self.page_cache.get(&(page_index, bucket)) {
-            return Some(Arc::clone(exact));
-        }
-        self.page_cache
+        // Ask for what is missing.
+        let cache = &self.cache;
+        let drawable = |page: usize| !cache.failed.contains(&page);
+        let missing = |k: &TileKey| drawable(k.raster.page) && !cache.tiles.contains_key(k);
+        let no_thumb = |t: &Raster| drawable(t.page) && cache.thumbs.get(&t.page).is_none_or(|(w, _)| *w < t.w);
+        let missing_now: Vec<TileKey> = visible.iter().copied().filter(missing).collect();
+        let blank = missing_now
             .iter()
-            .filter(|((idx, _), _)| *idx == page_index)
-            .min_by_key(|((_, b), _)| b.abs_diff(bucket))
-            .map(|(_, img)| Arc::clone(img))
-            .or_else(|| self.thumb_cache.get(&page_index).cloned())
+            .any(|k| !cache.thumbs.contains_key(&k.raster.page) && !cache.has_page(k.raster.page));
+        let since = |now: bool, before: Option<Instant>| now.then(|| before.unwrap_or_else(Instant::now));
+        self.blank_since = since(blank, self.blank_since);
+        self.drawing_since = since(!missing_now.is_empty(), self.drawing_since);
+        self.engine.set_plan(Plan {
+            epoch: self.epoch,
+            doc: doc.handle.id(),
+            tone: self.tone,
+            visible: if self.is_zooming { Vec::new() } else { missing_now },
+            ahead: ahead.into_iter().filter(missing).collect(),
+            chars: chars.iter().copied().filter(|p| !cache.chars.contains_key(p)).collect(),
+            thumbs: side.iter().copied().filter(no_thumb).collect(),
+            previews: previews.iter().copied().filter(no_thumb).collect(),
+        });
+
+        let thumbs: HashSet<usize> = previews.iter().chain(&side).map(|t| t.page).collect();
+        self.evict_tiles(&wanted, &on_screen);
+        self.evict_small(&thumbs, &chars, on_screen.first().map_or(0, |p| p.raster.page));
+    }
+
+    /// Tiles past the view, nearest first, with more in the direction of
+    /// reading. With one page at a time (`current`), also the top of the next
+    /// and previous pages.
+    fn next_tiles(&self, layout: &Layout, view: View, current: Option<usize>) -> Vec<TileKey> {
+        let (above, below) = if self.going_up { (AHEAD, BEHIND) } else { (BEHIND, AHEAD) };
+        let (above, below) = (view.h * above, view.h * below);
+        let mut next: Vec<(f32, TileKey)> = Vec::new();
+        let mut add = |slot: &PageSlot, view: View, above: f32, below: f32, further: f32| {
+            let raster = self.raster(slot);
+            let Some(area) = view.on(slot, raster, above, below) else { return };
+            let scale = slot.w / raster.w as f32;
+            next.extend(raster.tiles_in(area).map(|key| {
+                let rect = key.rect();
+                let before = view.y - (slot.y + rect.y1 as f32 * scale);
+                let after = slot.y + rect.y0 as f32 * scale - (view.y + view.h);
+                // The way the reader is going counts for more.
+                let off = if self.going_up { before.max(after * 2.) } else { after.max(before * 2.) };
+                (off.max(0.) + further, key)
+            }));
+        };
+        for slot in layout.visible(view.y - above, view.y + view.h + below, 0) {
+            add(slot, view, above, below, 0.);
+        }
+        if self.view_mode == ViewMode::SinglePage
+            && let Some(current) = current
+        {
+            for (index, further) in [(current + 1, 0.), (current.wrapping_sub(1), view.h)] {
+                if index < self.page_count()
+                    && let Some(slot) = self.layout_for(index).slot(index)
+                {
+                    add(slot, View { y: 0., ..view }, 0., 0., further);
+                }
+            }
+        }
+        next.sort_by(|a, b| a.0.total_cmp(&b.0));
+        next.into_iter().map(|(_, key)| key).collect()
+    }
+
+    /// Lets go of the tiles there is no room for, never of one the plan wants.
+    fn evict_tiles(&mut self, wanted: &HashSet<TileKey>, on_screen: &[OnScreen]) {
+        /// In the order they go.
+        #[derive(PartialEq, Eq, PartialOrd, Ord)]
+        enum Use {
+            /// Of another size, with the page all there at this one.
+            None,
+            /// In case the reader comes back.
+            Spare,
+            /// Stands in for what is missing on screen.
+            StandIn,
+        }
+        let tiles = &mut self.cache.tiles;
+        let complete: Vec<bool> = on_screen.iter().map(|p| p.tiles().all(|k| tiles.contains_key(&k))).collect();
+        let usefulness = |key: &TileKey| {
+            let Some(at) = on_screen.iter().position(|p| p.raster.page == key.raster.page) else { return Use::Spare };
+            let page = &on_screen[at];
+            if key.raster == page.raster {
+                return Use::Spare;
+            }
+            let in_view = Fraction::of(key.rect(), key.raster).overlaps(&Fraction::of(page.area, page.raster));
+            if complete[at] || !in_view { Use::None } else { Use::StandIn }
+        };
+        let page = on_screen.first().map_or(0, |p| p.raster.page);
+        let mut others: Vec<_> = tiles
+            .keys()
+            .filter(|k| !wanted.contains(k))
+            .map(|k| (usefulness(k), Reverse(k.raster.page.abs_diff(page)), *k))
+            .collect();
+        others.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+
+        let to_come: usize = wanted.iter().filter(|k| !tiles.contains_key(k)).map(|k| k.rect().bytes()).sum();
+        let mut total = tiles.values().map(|t| t.bytes).sum::<usize>() + to_come;
+        let mut gone = Vec::new();
+        for (usefulness, _, key) in others {
+            let keep = match usefulness {
+                Use::None => false,
+                Use::Spare => total <= TILE_BYTES,
+                Use::StandIn => true,
+            };
+            if !keep && let Some(tile) = tiles.remove(&key) {
+                total -= tile.bytes;
+                gone.push(tile);
+            }
+        }
+        self.free_images(gone);
+    }
+
+    /// Lets go of thumbnails and characters far from `page` beyond a few spare.
+    fn evict_small(&mut self, thumbs: &HashSet<usize>, chars: &[usize], page: usize) {
+        fn far(kept: impl Iterator<Item = usize>, page: usize, spare: usize) -> Vec<usize> {
+            let mut kept: Vec<usize> = kept.collect();
+            kept.sort_by_key(|p| p.abs_diff(page));
+            kept.split_off(spare.min(kept.len()))
+        }
+        let cache = &mut self.cache;
+        let gone = far(cache.thumbs.keys().copied().filter(|p| !thumbs.contains(p)), page, SPARE_THUMBS);
+        let gone: Vec<_> = gone.iter().filter_map(|p| cache.thumbs.remove(p)).map(|(_, image)| image).collect();
+        for p in far(cache.chars.keys().copied().filter(|p| !chars.contains(p)), page, SPARE_CHARS) {
+            cache.chars.remove(&p);
+        }
+        self.free_images(gone);
+    }
+
+    /// What to paint for a page, from the bottom up: until every tile in view
+    /// is there, whatever can stand in goes under the tiles.
+    pub(crate) fn page_layers(&self, slot: &PageSlot) -> Vec<(Rc<GpuImage>, Place)> {
+        let raster = self.raster(slot);
+        let tiles = &self.cache.tiles;
+        let area = self.view().on(slot, raster, 0., 0.);
+        let complete = area.is_none_or(|a| raster.tiles_in(a).all(|k| tiles.contains_key(&k)));
+
+        let mut layers = Vec::new();
+        if !complete {
+            let thumb = self.cache.thumbs.get(&slot.index);
+            layers.extend(thumb.map(|(_, t)| (t.clone(), Place::Scaled(Fraction::PAGE))));
+            let mut others: Vec<_> =
+                tiles.iter().filter(|(k, _)| k.raster.page == slot.index && k.raster != raster).collect();
+            // The sharpest on top.
+            others.sort_by_key(|(k, _)| k.raster.w);
+            layers.extend(others.iter().map(|(k, t)| (Rc::clone(t), Place::Scaled(Fraction::of(k.rect(), k.raster)))));
+        }
+        let exact = tiles.iter().filter(|(k, _)| k.raster == raster);
+        layers.extend(exact.map(|(k, t)| (t.clone(), Place::Exact(k.rect()))));
+        layers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PageSlot, PixelRect, Raster, View};
+
+    #[test]
+    fn the_part_of_a_page_in_view() {
+        let slot = PageSlot { index: 0, x: 100., y: 1000., w: 800., h: 1200. };
+        let raster = Raster::new(0, 1200., 1800.);
+        let view = View { x: 0., y: 900., w: 1000., h: 600. };
+        // 500 of the page's 1,200 pixels, at 1.5 device pixels each.
+        assert_eq!(view.on(&slot, raster, 0., 0.), Some(PixelRect { x0: 0, y0: 0, x1: 1200, y1: 750 }));
+        let sideways = View { x: 300., w: 400., ..view };
+        assert_eq!(sideways.on(&slot, raster, 0., 0.), Some(PixelRect { x0: 300, y0: 0, x1: 900, y1: 750 }));
+        // Below the page, but not by more than is drawn behind.
+        let past = View { y: 2250., ..view };
+        assert_eq!(past.on(&slot, raster, 0., 0.), None);
+        assert_eq!(past.on(&slot, raster, 300., 0.), Some(PixelRect { x0: 0, y0: 1425, x1: 1200, y1: 1800 }));
     }
 }

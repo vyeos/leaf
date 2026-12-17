@@ -6,29 +6,42 @@ use crate::{
     family::kit,
     pdf::{NormRect, PageTone},
     theme,
-    viewer::{Layout, PdfViewer},
+    viewer::{
+        Layout, PdfViewer,
+        images::GpuImage,
+        layout::PageSlot,
+        rendering::{Fraction, Place},
+    },
 };
 use gpui::{prelude::*, *};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// How strongly Ctrl + wheel zooms per pixel of scroll.
 const WHEEL_ZOOM_RATE: f32 = 0.003;
 /// Paper has corners: just enough to look cut, not drawn.
 const PAGE_RADIUS: f32 = 3.;
+/// Most pages are drawn sooner than this, and then nothing says they weren't
+/// there: a hint that flashes by is worse than none.
+const PATIENCE: Duration = Duration::from_millis(150);
 
 impl PdfViewer {
     pub(crate) fn render_document_view(
         &mut self,
         layout: &Layout,
         visible: &[usize],
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let view = cx.entity().downgrade();
+        let blank = out_of_patience(self.blank_since, window);
 
         let mut pages = Vec::with_capacity(visible.len());
         for &i in visible {
             if let Some(slot) = layout.slot(i).copied() {
-                pages.push(self.render_page(i, slot.x, slot.y, slot.w, slot.h, cx));
+                pages.push(self.render_page(slot, blank, cx));
             }
         }
 
@@ -46,9 +59,9 @@ impl PdfViewer {
             )
             .children(pages);
 
-        // While pages are still rendering or a search runs, the loading line
+        // While pages are still being drawn or searched, the loading line
         // shows along the top; whatever is ready stays visible underneath.
-        let working = self.search_pending || visible.iter().any(|&i| !self.has_sharp_page(i));
+        let working = (self.search_open && self.search.busy()) || out_of_patience(self.drawing_since, window);
         let max = self.scroll_handle.max_offset();
         let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
         let dragging = |axis| self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Pages && d.axis == axis);
@@ -111,31 +124,17 @@ impl PdfViewer {
             .child(pages_area.bg(theme::stage()).when(working, |d| d.child(kit::loading_line())))
     }
 
-    fn render_page(
-        &self,
-        i: usize,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let image = self.best_page_image(i);
+    /// A page. `blank`: pages with nothing to show yet should say so.
+    fn render_page(&self, slot: PageSlot, blank: bool, cx: &mut Context<Self>) -> AnyElement {
+        let PageSlot { index: i, x, y, w, h } = slot;
+        let layers = self.page_layers(&slot);
+        let failed = self.cache.failed.contains(&i);
         let paper = self.tone.paper_rgb();
         let dark_paper = self.tone == PageTone::Dark;
         let skeleton = theme::skeleton(dark_paper);
 
         let selection = self.selection_rects(i);
-        let matches: Vec<(NormRect, bool)> = self
-            .search_matches
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| self.search_open && m.page_index == i)
-            .flat_map(|(idx, m)| {
-                let active = self.active_match == Some(idx);
-                m.rects.iter().map(move |r| (*r, active))
-            })
-            .collect();
+        let matches = self.results_on(i);
 
         div()
             .id(("page", i))
@@ -169,9 +168,11 @@ impl PdfViewer {
                     cx.stop_propagation();
                 }),
             )
-            .child(match image {
-                Some(image) => img(image).size_full().rounded(theme::r(PAGE_RADIUS)).into_any_element(),
-                None => page_skeleton(i, w, skeleton).into_any_element(),
+            .map(|page| match layers.is_empty() {
+                false => page.child(paint_layers(layers, PAGE_RADIUS, cx)),
+                true if failed => page.child(failed_note(dark_paper)),
+                true if blank => page.child(page_skeleton(i, w, skeleton)),
+                true => page,
             })
             .children(
                 matches
@@ -192,7 +193,99 @@ impl PdfViewer {
     }
 }
 
-/// Stand-in for a page still being rendered: a heading bar and a few text
+/// Whether something has been missing for longer than it usually takes. If it
+/// is too early to tell, the window draws again to find out.
+fn out_of_patience(since: Option<Instant>, window: &mut Window) -> bool {
+    let Some(since) = since else { return false };
+    let over = since.elapsed() >= PATIENCE;
+    if !over {
+        window.request_animation_frame();
+    }
+    over
+}
+
+/// Paints images of a page over each other, filling the element it is put in,
+/// with the page's corners rounded by `radius`.
+pub(super) fn paint_layers(
+    layers: Vec<(Rc<GpuImage>, Place)>,
+    radius: f32,
+    cx: &mut Context<PdfViewer>,
+) -> impl IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    canvas(
+        |_, _, _| (),
+        move |page, _, window, cx| {
+            let scale = window.scale_factor();
+            let radius = theme::r(radius);
+            let lost = layers.iter().any(|(image, place)| {
+                let (bounds, at) = place_layer(*place, page, scale);
+                let corner = |x: bool, y: bool| if x && y { radius } else { px(0.) };
+                let (left, right) = (at.x0 <= 0., at.x1 >= 1.);
+                let (top, bottom) = (at.y0 <= 0., at.y1 >= 1.);
+                let corners = Corners {
+                    top_left: corner(left, top),
+                    top_right: corner(right, top),
+                    bottom_right: corner(right, bottom),
+                    bottom_left: corner(left, bottom),
+                };
+                image.paint(bounds, corners, window).is_err()
+            });
+            if lost {
+                cx.defer(move |cx| _ = view.update(cx, |viewer, cx| viewer.images_lost(cx)));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+/// Where a layer goes in the window, and which part of the page it covers.
+fn place_layer(place: Place, page: Bounds<Pixels>, scale: f32) -> (Bounds<Pixels>, Fraction) {
+    let (left, top) = (f32::from(page.origin.x), f32::from(page.origin.y));
+    let (w, h) = (f32::from(page.size.width), f32::from(page.size.height));
+    match place {
+        // One pixel of the image to one of the screen, so tiles meet without a
+        // seam and text stays crisp. GPUI rounds the origin down and the size
+        // up, so ask for a little less than the pixels meant.
+        Place::Exact(rect) => {
+            let at = |start: f32, offset: i32| ((start * scale).round() + offset as f32 + 0.25) / scale;
+            let len = |pixels: i32| (pixels as f32 - 0.5) / scale;
+            let bounds = Bounds::new(
+                point(px(at(left, rect.x0)), px(at(top, rect.y0))),
+                size(px(len(rect.width())), px(len(rect.height()))),
+            );
+            let end = |offset: i32, whole: f32| if offset as f32 >= (whole * scale).round() - 0.5 { 1. } else { 0.5 };
+            let part = Fraction {
+                x0: rect.x0 as f32,
+                y0: rect.y0 as f32,
+                x1: end(rect.x1, w),
+                y1: end(rect.y1, h),
+            };
+            (bounds, part)
+        }
+        Place::Scaled(part) => {
+            let bounds = Bounds::new(
+                point(px(left + part.x0 * w), px(top + part.y0 * h)),
+                size(px((part.x1 - part.x0) * w), px((part.y1 - part.y0) * h)),
+            );
+            (bounds, part)
+        }
+    }
+}
+
+/// In place of a page PDFium can't draw.
+fn failed_note(dark_paper: bool) -> impl IntoElement {
+    let ink = if dark_paper { gpui::white() } else { gpui::black() };
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(ink.opacity(0.6))
+        .child("This page can't be shown.")
+}
+
+/// Stand-in for a page still being drawn: a heading bar and a few text
 /// lines shaped like a page, gently pulsing so it reads as "on its way".
 fn page_skeleton(i: usize, page_w: f32, fill: Hsla) -> impl IntoElement {
     // Margins and bar heights scale with the page so it looks right at any zoom.

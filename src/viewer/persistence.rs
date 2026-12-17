@@ -37,7 +37,10 @@ impl PdfViewer {
             cx.background_executor()
                 .timer(Duration::from_millis(700))
                 .await;
-            _ = this.update(cx, |_, cx| cx.global::<Settings>().save());
+            _ = this.update(cx, |_, cx| {
+                let settings = cx.global::<Settings>().clone();
+                cx.background_executor().spawn(async move { settings.save() }).detach();
+            });
         }));
     }
 }

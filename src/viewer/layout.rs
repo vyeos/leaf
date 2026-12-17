@@ -6,6 +6,7 @@ use crate::family::kit::{BAR_H, ISLAND_GAP, ISLAND_H, TITLEBAR_H};
 use crate::pdf::PageSize;
 use crate::theme::{self, size};
 use gpui::{Pixels, Window};
+use std::{ops::Range, rc::Rc};
 
 /// Logical pixels per PDF point at 100% zoom (96 dpi screen / 72 pt per inch),
 /// so "Actual size" matches the paper size.
@@ -133,27 +134,30 @@ impl Layout {
         let scale = PX_PER_PT * zoom;
         let page_px = |i: usize| (sizes[i].width_pts * scale, sizes[i].height_pts * scale);
 
-        let rows: Vec<Vec<usize>> = match mode {
-            ViewMode::Continuous => (0..sizes.len()).map(|i| vec![i]).collect(),
-            ViewMode::TwoPage => (0..sizes.len())
-                .step_by(2)
-                .map(|i| (i..(i + 2).min(sizes.len())).collect())
-                .collect(),
-            ViewMode::SinglePage => vec![vec![current_page.min(sizes.len() - 1)]],
+        // Pages from `first` up to `last`, `across` in a row.
+        let (first, last, across) = match mode {
+            ViewMode::Continuous => (0, sizes.len(), 1),
+            ViewMode::TwoPage => (0, sizes.len(), 2),
+            ViewMode::SinglePage => {
+                let page = current_page.min(sizes.len() - 1);
+                (page, page + 1, 1)
+            }
         };
+        let rows = || (first..last).step_by(across).map(|i| i..(i + across).min(last));
 
-        let row_width = |row: &[usize]| {
-            row.iter().map(|&i| page_px(i).0).sum::<f32>() + PAGE_GAP * (row.len() - 1) as f32
+        let row_width = |row: Range<usize>| {
+            let gaps = PAGE_GAP * (row.len() - 1) as f32;
+            row.map(|i| page_px(i).0).sum::<f32>() + gaps
         };
-        let widest = rows.iter().map(|r| row_width(r)).fold(0.0, f32::max);
+        let widest = rows().map(row_width).fold(0.0, f32::max);
         let content_w = (widest + PAGE_PADDING * 2.0).max(viewport_w);
 
-        let mut slots = Vec::with_capacity(sizes.len());
+        let mut slots = Vec::with_capacity(last - first);
         let mut y = PAGE_PADDING;
-        for row in &rows {
-            let mut x = (content_w - row_width(row)) * 0.5;
+        for row in rows() {
+            let mut x = (content_w - row_width(row.clone())) * 0.5;
             let mut row_h: f32 = 0.0;
-            for &i in row {
+            for i in row {
                 let (w, h) = page_px(i);
                 slots.push(PageSlot { index: i, x, y, w, h });
                 x += w + PAGE_GAP;
@@ -171,7 +175,9 @@ impl Layout {
     }
 
     pub fn slot(&self, page_index: usize) -> Option<&PageSlot> {
-        self.slots.iter().find(|s| s.index == page_index)
+        // Every page in order, or one.
+        let first = self.slots.first()?.index;
+        self.slots.get(page_index.checked_sub(first)?)
     }
 
     /// Slots that intersect `[top, bottom]`, plus `buffer` rows either side.
@@ -188,6 +194,17 @@ impl Layout {
         let idx = self.slots.partition_point(|s| s.y <= y);
         self.slots.get(idx.saturating_sub(1)).map(|s| s.index)
     }
+}
+
+/// What a [`Layout`] depends on.
+#[derive(Clone, Copy, PartialEq)]
+pub struct LayoutKey {
+    doc: u64,
+    zoom: f32,
+    mode: ViewMode,
+    page: usize,
+    width: f32,
+    below: f32,
 }
 
 impl PdfViewer {
@@ -216,13 +233,39 @@ impl PdfViewer {
         self.sidebar_width.min(window_w - size::PAGES_MIN_W).max(size::SIDEBAR_MIN_W)
     }
 
-    pub(crate) fn layout(&self) -> Layout {
+    /// Where the pages are. Asked for several times a frame, so the last
+    /// answer is kept.
+    pub(crate) fn layout(&self) -> Rc<Layout> {
+        self.layout_for(self.current_page)
+    }
+
+    /// [`Self::layout`] with another page as the current one, which only
+    /// matters with one page at a time.
+    pub(crate) fn layout_for(&self, page: usize) -> Rc<Layout> {
         let Some(doc) = &self.doc else {
-            return Layout::default();
+            return Rc::default();
         };
         let (vw, _) = self.viewport_size();
-        let below = self.frame.below_pages(self.zoom_mode == ZoomMode::FitPage);
-        Layout::compute(&doc.page_sizes, self.zoom, self.view_mode, self.current_page, vw, below)
+        let key = LayoutKey {
+            doc: doc.handle.id(),
+            zoom: self.zoom,
+            mode: self.view_mode,
+            page: if self.view_mode == ViewMode::SinglePage { page } else { 0 },
+            width: vw,
+            below: self.frame.below_pages(self.zoom_mode == ZoomMode::FitPage),
+        };
+        let compute = || Rc::new(Layout::compute(&doc.page_sizes, key.zoom, key.mode, page, key.width, key.below));
+        if page != self.current_page {
+            return compute();
+        }
+        match &mut *self.last_layout.borrow_mut() {
+            Some((last, layout)) if *last == key => layout.clone(),
+            last => {
+                let layout = compute();
+                *last = Some((key, layout.clone()));
+                layout
+            }
+        }
     }
 
     /// Width of a thumbnail image in the sidebar.
@@ -251,9 +294,8 @@ impl PdfViewer {
         let Some(doc) = &self.doc else {
             return 0.0;
         };
-        (0..page_index.min(doc.page_count()))
-            .map(|i| self.thumb_card_height(doc, i) + THUMB_GAP)
-            .sum()
+        let page = page_index.min(doc.page_count());
+        doc.heights_above[page] as f32 * self.thumb_width() + page as f32 * (THUMB_PAD * 2.0 + THUMB_GAP)
     }
 
     /// First and last thumbnail worth drawing, with a few spare each side.
@@ -268,26 +310,18 @@ impl PdfViewer {
             if h > 10.0 { h } else { 700.0 }
         };
 
-        let mut y = 0.0;
-        let mut first = None;
-        let mut last = 0;
-        for i in 0..n {
-            let h = self.thumb_card_height(doc, i);
-            if y + h >= top && y <= top + vh {
-                first.get_or_insert(i);
-                last = i;
-            } else if first.is_some() {
-                break;
+        // The first and last cards that end below the top and start above the
+        // bottom, going by where each one starts.
+        let starts_before = |y: f32| {
+            let (mut low, mut high) = (0, n);
+            while low < high {
+                let mid = (low + high) / 2;
+                if self.thumb_y_offset(mid) <= y { low = mid + 1 } else { high = mid }
             }
-            y += h + THUMB_GAP;
-        }
-        match first {
-            Some(first) => (first.saturating_sub(3), (last + 3).min(n - 1)),
-            None => {
-                let p = self.current_page.min(n - 1);
-                (p.saturating_sub(3), (p + 5).min(n - 1))
-            }
-        }
+            low.saturating_sub(1)
+        };
+        let (first, last) = (starts_before(top), starts_before(top + vh));
+        (first.saturating_sub(3), (last + 3).min(n - 1))
     }
 }
 

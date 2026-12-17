@@ -184,6 +184,7 @@ impl PdfViewer {
     pub(crate) fn current_outline_index(&self) -> Option<usize> {
         let doc = self.doc.as_ref()?;
         doc.outline
+            .as_ref()?
             .iter()
             .enumerate()
             .filter(|(_, item)| item.page_index.is_some_and(|p| p <= self.current_page))

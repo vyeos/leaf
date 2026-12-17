@@ -5,12 +5,8 @@
 //! pointer moves to another character.
 
 use super::PdfViewer;
-use crate::pdf::{NormRect, PageChar, extract_page_chars, page_text};
+use crate::pdf::{NormRect, PageChar, engine};
 use gpui::*;
-
-/// Pages whose character boxes are kept for selecting text. A dense page has
-/// a few thousand characters at 40-odd bytes each.
-const MAX_CHAR_PAGES: usize = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TextSelection {
@@ -19,6 +15,17 @@ pub struct TextSelection {
     pub focus_char: usize,
     /// A click without a drag: an anchor, not a selection.
     pub collapsed: bool,
+}
+
+/// A press on a page whose characters aren't here yet. The plan asks for them
+/// (see [`super::rendering`]), and the press counts once they are.
+#[derive(Clone, Copy, Debug)]
+pub struct Press {
+    pub page: usize,
+    at: (f32, f32),
+    clicks: usize,
+    /// Where it has been dragged to since.
+    dragged: Option<(f32, f32)>,
 }
 
 impl TextSelection {
@@ -34,29 +41,6 @@ impl TextSelection {
 impl PdfViewer {
     pub(crate) fn has_selection(&self) -> bool {
         self.selection.is_some_and(|s| !s.collapsed)
-    }
-
-    fn ensure_page_chars(&mut self, page_index: usize) -> Option<&Vec<PageChar>> {
-        if !self.page_chars_cache.contains_key(&page_index) {
-            // Make room: drop the page farthest from this one, never the
-            // page holding the selection.
-            let selected = self.selection.map(|s| s.page_index);
-            while self.page_chars_cache.len() >= MAX_CHAR_PAGES {
-                let far = self
-                    .page_chars_cache
-                    .keys()
-                    .copied()
-                    .filter(|&k| Some(k) != selected)
-                    .max_by_key(|&k| k.abs_diff(page_index));
-                let Some(far) = far else { break };
-                self.page_chars_cache.remove(&far);
-            }
-            let doc = self.doc.as_ref()?;
-            if let Ok(chars) = extract_page_chars(&doc.handle, page_index) {
-                self.page_chars_cache.insert(page_index, chars);
-            }
-        }
-        self.page_chars_cache.get(&page_index)
     }
 
     /// Converts a window position to a page-relative point (0..1, clamped).
@@ -89,6 +73,7 @@ impl PdfViewer {
             .map(|(i, _)| i)
     }
 
+    /// A press on a page: an anchor, a word or a line, by the click count.
     pub(crate) fn begin_selection(
         &mut self,
         page_index: usize,
@@ -96,18 +81,28 @@ impl PdfViewer {
         click_count: usize,
         cx: &mut Context<Self>,
     ) {
-        let Some((nx, ny)) = self.point_on_page(page_index, position) else {
+        let Some(at) = self.point_on_page(page_index, position) else {
             return;
         };
-        let Some(chars) = self.ensure_page_chars(page_index) else {
+        self.is_selecting = click_count <= 1;
+        self.press = None;
+        if self.cache.chars.contains_key(&page_index) {
+            self.select_at(page_index, at, click_count);
+        } else {
+            self.selection = None;
+            self.press = Some(Press { page: page_index, at, clicks: click_count, dragged: None });
+        }
+        cx.notify();
+    }
+
+    fn select_at(&mut self, page_index: usize, (nx, ny): (f32, f32), click_count: usize) {
+        let Some(chars) = self.cache.chars.get(&page_index) else {
             return;
         };
         let Some(idx) = Self::nearest_char(chars, nx, ny) else {
             self.selection = None;
-            cx.notify();
             return;
         };
-
         let (start, end, collapsed) = match click_count {
             2 => {
                 let (s, e) = word_bounds(chars, idx);
@@ -125,31 +120,47 @@ impl PdfViewer {
             focus_char: end,
             collapsed,
         });
-        self.is_selecting = click_count <= 1;
-        cx.notify();
+    }
+
+    /// A page's characters are here: whoever waited for them goes on.
+    pub(crate) fn chars_arrived(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(press) = self.press.take_if(|p| p.page == page) {
+            self.select_at(page, press.at, press.clicks);
+            if let Some(to) = press.dragged {
+                self.select_to(to);
+            }
+        }
+        self.scroll_to_target(window, cx);
     }
 
     /// Extends the selection while dragging. Works even when the pointer
     /// leaves the page (the point is clamped to the page edge).
     pub(crate) fn extend_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(sel) = self.selection else {
+        let Some(page) = self.press.map(|p| p.page).or(self.selection.map(|s| s.page_index)) else {
             return;
         };
-        let Some((nx, ny)) = self.point_on_page(sel.page_index, position) else {
+        let Some(to) = self.point_on_page(page, position) else {
             return;
         };
-        let Some(chars) = self.page_chars_cache.get(&sel.page_index) else {
-            return;
+        if let Some(press) = &mut self.press {
+            press.dragged = Some(to);
+        } else if self.select_to(to) {
+            cx.notify();
+        }
+    }
+
+    /// Moves the selection's end; whether that changed it.
+    fn select_to(&mut self, (nx, ny): (f32, f32)) -> bool {
+        let Some(sel) = &mut self.selection else {
+            return false;
         };
-        if let Some(idx) = Self::nearest_char(chars, nx, ny) {
-            if idx != sel.focus_char {
-                self.selection = Some(TextSelection {
-                    focus_char: idx,
-                    collapsed: false,
-                    ..sel
-                });
-                cx.notify();
+        let idx = self.cache.chars.get(&sel.page_index).and_then(|chars| Self::nearest_char(chars, nx, ny));
+        match idx {
+            Some(idx) if idx != sel.focus_char => {
+                (sel.focus_char, sel.collapsed) = (idx, false);
+                true
             }
+            _ => false,
         }
     }
 
@@ -158,6 +169,7 @@ impl PdfViewer {
     }
 
     pub(crate) fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.press = None;
         if self.selection.take().is_some() {
             cx.notify();
         }
@@ -169,7 +181,7 @@ impl PdfViewer {
         else {
             return Vec::new();
         };
-        let Some(chars) = self.page_chars_cache.get(&page_index) else {
+        let Some(chars) = self.cache.chars.get(&page_index) else {
             return Vec::new();
         };
         let (start, end) = sel.range();
@@ -179,7 +191,7 @@ impl PdfViewer {
 
     pub(crate) fn selected_text(&self) -> Option<String> {
         let sel = self.selection.filter(|s| !s.collapsed)?;
-        let chars = self.page_chars_cache.get(&sel.page_index)?;
+        let chars = self.cache.chars.get(&sel.page_index)?;
         let (start, end) = sel.range();
         let text: String = chars.get(start..=end.min(chars.len().checked_sub(1)?))?
             .iter()
@@ -202,13 +214,20 @@ impl PdfViewer {
         let Some(doc) = &self.doc else {
             return;
         };
-        match page_text(&doc.handle, self.current_page) {
-            Ok(text) if !text.trim().is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.show_osd(format!("Copied the text of page {}", self.current_page + 1), cx);
-            }
-            _ => self.show_osd("This page has no selectable text.", cx),
-        }
+        let page = self.current_page;
+        let text = engine().ask(&doc.handle, move |doc| doc.page_text(page).unwrap_or_default());
+        cx.spawn(async move |this, cx| {
+            let Some(text) = text.get().await else { return };
+            _ = this.update(cx, |this, cx| {
+                if text.trim().is_empty() {
+                    this.show_osd("This page has no selectable text.", cx);
+                } else {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    this.show_osd(format!("Copied the text of page {}", page + 1), cx);
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -237,15 +256,26 @@ fn same_line(a: &NormRect, b: &NormRect) -> bool {
     (ay - by).abs() < a.height.max(b.height).max(0.002) * 0.6
 }
 
+/// Whether two characters in a row are one above the other, as on a page whose
+/// text runs up or down.
+fn same_column(a: &NormRect, b: &NormRect) -> bool {
+    let ((ax, ay), (bx, by)) = (a.center(), b.center());
+    let gap = (ay - by).abs() - (a.height + b.height) * 0.5;
+    (ax - bx).abs() < a.width.max(b.width) * 0.3 && gap < a.height.max(b.height)
+}
+
 fn line_bounds(chars: &[PageChar], idx: usize) -> (usize, usize) {
     let anchor = chars[idx].rect;
-    let on_line = |c: &PageChar| !matches!(c.ch, '\r' | '\n') && same_line(&c.rect, &anchor);
+    let on_line = |c: &PageChar, before: &PageChar| {
+        let together = same_line(&c.rect, &anchor) || same_column(&c.rect, &before.rect);
+        !matches!(c.ch, '\r' | '\n') && together
+    };
     let mut start = idx;
-    while start > 0 && on_line(&chars[start - 1]) {
+    while start > 0 && on_line(&chars[start - 1], &chars[start]) {
         start -= 1;
     }
     let mut end = idx;
-    while end + 1 < chars.len() && on_line(&chars[end + 1]) {
+    while end + 1 < chars.len() && on_line(&chars[end + 1], &chars[end]) {
         end += 1;
     }
     (start, end)
@@ -253,21 +283,23 @@ fn line_bounds(chars: &[PageChar], idx: usize) -> (usize, usize) {
 
 /// Joins per-character boxes into one box per line, so selections render as
 /// clean bars instead of a picket fence.
-fn merge_into_lines(chars: &[PageChar]) -> Vec<NormRect> {
+pub(crate) fn merge_into_lines(chars: &[PageChar]) -> Vec<NormRect> {
     merge_rects_into_lines(chars.iter().filter(|c| !c.ch.is_control()).map(|c| c.rect))
 }
 
-/// Joins boxes in reading order into one box per line. Search uses it too:
-/// PDFium gives a match as several boxes of different heights (a capital,
-/// then lower-case letters), which would draw as a ragged highlight.
-pub(crate) fn merge_rects_into_lines(rects: impl IntoIterator<Item = NormRect>) -> Vec<NormRect> {
+/// Joins boxes in reading order into one box per line.
+fn merge_rects_into_lines(rects: impl IntoIterator<Item = NormRect>) -> Vec<NormRect> {
     let mut lines: Vec<NormRect> = Vec::new();
+    // The box before, and whether the line runs up or down the page.
+    let (mut last, mut column) = (NormRect::default(), false);
     for r in rects {
         if r.width <= 0.0 {
             continue;
         }
+        let below = same_column(&last, &r);
         match lines.last_mut() {
-            Some(line) if same_line(line, &r) => {
+            Some(line) if if column { below } else { same_line(line, &r) || (*line == last && below) } => {
+                column = column || !same_line(line, &r);
                 let left = line.left.min(r.left);
                 let top = line.top.min(r.top);
                 let right = (line.left + line.width).max(r.left + r.width);
@@ -279,8 +311,12 @@ pub(crate) fn merge_rects_into_lines(rects: impl IntoIterator<Item = NormRect>) 
                     height: bottom - top,
                 };
             }
-            _ => lines.push(r),
+            _ => {
+                lines.push(r);
+                column = false;
+            }
         }
+        last = r;
     }
     lines
 }
@@ -302,6 +338,16 @@ mod tests {
         let m = merged[0];
         assert!((m.left - 0.10).abs() < 1e-6 && (m.top - 0.100).abs() < 1e-6);
         assert!((m.width - 0.08).abs() < 1e-6 && (m.height - 0.030).abs() < 1e-6);
+    }
+
+    #[test]
+    fn text_running_down_the_page_is_one_box_a_line() {
+        let letter = |x: f32, k: usize| rect(x, 0.1 + k as f32 * 0.02, 0.03, 0.02);
+        let first = (0..20).map(|k| letter(0.50, k));
+        let second = (0..5).map(|k| letter(0.46, k));
+        let merged = merge_rects_into_lines(first.chain(second));
+        assert_eq!(merged.len(), 2);
+        assert!((merged[0].height - 0.4).abs() < 1e-5 && (merged[1].height - 0.1).abs() < 1e-5);
     }
 
     #[test]
