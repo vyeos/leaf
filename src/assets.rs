@@ -10,16 +10,16 @@ use gpui::{AssetSource, SharedString};
 use crate::family::icons::ICONS;
 
 /// Fonts compiled into the binary (SIL Open Font License, see assets/fonts).
-/// Windows brings its own (see `family::look`), so it carries none.
-#[cfg(windows)]
-pub const FONTS: &[&[u8]] = &[];
-#[cfg(not(windows))]
+/// Windows brings the one for text itself (see `family::look`).
 pub const FONTS: &[&[u8]] = &[
+    #[cfg(not(windows))]
     include_bytes!("../assets/fonts/BarlowSemiCondensed-Regular.ttf"),
+    #[cfg(not(windows))]
     include_bytes!("../assets/fonts/BarlowSemiCondensed-Medium.ttf"),
+    #[cfg(not(windows))]
     include_bytes!("../assets/fonts/BarlowSemiCondensed-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/AzeretMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/AzeretMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
 ];
 
 /// The app icon in colour, for the empty screen, rendered from `assets/brand`

@@ -28,7 +28,7 @@ see [BUILDING.md](../BUILDING.md).
 | File | Platform | What it is |
 | --- | --- | --- |
 | `leaf-windows-x64-setup.exe` | Windows | Inno Setup installer: Start menu, Open with for PDFs, `PATH`, Settings > Apps entry |
-| `leaf-windows-x64.zip` | Windows | Portable: `leaf.exe`, `pdfium.dll` and `PDFium-LICENSE`; unzip and run |
+| `leaf-windows-x64.zip` | Windows | Portable: `leaf.exe`, `pdfium.dll` and the licenses; unzip and run |
 | `leaf-linux-x64.deb` | Debian, Ubuntu | nfpm package installing to `/usr` |
 | `leaf-linux-x64.rpm` | Fedora, openSUSE | Same contents as the `.deb` |
 | `leaf-linux-x64.tar.gz` | Any Linux | Binary, `libpdfium.so`, `.desktop` file and icon, used by `install.sh` |
@@ -113,7 +113,7 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
 
 **Windows** (`windows-latest`)
 - `cargo build --release --locked`, then downloads PDFium.
-- Portable zip of `leaf.exe`, `pdfium.dll` and `PDFium-LICENSE`.
+- Portable zip of `leaf.exe`, `pdfium.dll`, `PDFium-LICENSE` and `JetBrainsMono-LICENSE`.
 - Downloads a pinned Inno Setup and compiles `leaf.iss` with the version, the
   exe folder and the `.ico` that `build.rs` made.
 - Installs with `scripts/install.ps1 -Installer <file>`, checks the exe,

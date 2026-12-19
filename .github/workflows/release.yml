@@ -54,6 +54,7 @@ jobs:
           New-Item -ItemType Directory dist\leaf | Out-Null
           Copy-Item target\release\leaf.exe, pdfium\bin\pdfium.dll dist\leaf\
           Copy-Item pdfium\LICENSE dist\leaf\PDFium-LICENSE
+          Copy-Item assets\fonts\LICENSE-JETBRAINS-MONO.txt dist\leaf\JetBrainsMono-LICENSE
           Compress-Archive -Path dist\leaf\* -DestinationPath dist\leaf-windows-x64.zip
 
       - name: Installer
@@ -130,6 +131,8 @@ jobs:
           install -m755 target/release/leaf dist/leaf/leaf
           install -m644 pdfium/lib/libpdfium.so dist/leaf/libpdfium.so
           install -m644 pdfium/LICENSE dist/leaf/PDFium-LICENSE
+          install -m644 assets/fonts/LICENSE-JETBRAINS-MONO.txt dist/leaf/JetBrainsMono-LICENSE
+          install -m644 assets/fonts/LICENSE-BARLOW.txt dist/leaf/Barlow-LICENSE
           install -m644 assets/linux/leaf.desktop dist/leaf/leaf.desktop
           install -m644 assets/brand/logo.svg dist/leaf/leaf.svg
           tar -czf dist/leaf-linux-x64.tar.gz -C dist leaf

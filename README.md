@@ -110,8 +110,8 @@ src/
   theme.rs      the shared look, plus the tints over the pages
   settings.rs   state remembered between runs
   assets.rs     icons and fonts compiled into the binary
-assets/fonts/   Barlow Semi Condensed and Azeret Mono, with their licenses, for
-                macOS and Linux (on Windows Leaf uses the system's fonts)
+assets/fonts/   JetBrains Mono, and Barlow Semi Condensed for macOS and Linux (on
+                Windows Leaf uses Segoe UI Variable), with their licenses
 assets/brand/   logo.svg (full) and logo-small.svg (16–32 px); build.rs turns
                 them into the app icon (an .ico embedded on Windows, a PNG
                 used on macOS). icon-512.png is the same icon as a PNG, for

@@ -22,6 +22,8 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/leaf"
+cp assets/fonts/LICENSE-JETBRAINS-MONO.txt "$app/Contents/Resources/JetBrainsMono-LICENSE"
+cp assets/fonts/LICENSE-BARLOW.txt "$app/Contents/Resources/Barlow-LICENSE"
 cp "$pdfium/lib/libpdfium.dylib" "$app/Contents/Frameworks/"
 cp "$pdfium/LICENSE" "$app/Contents/Resources/PDFium-LICENSE"
 

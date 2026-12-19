@@ -2,7 +2,7 @@
 ; The release workflow compiles it with Inno Setup 6:
 ;
 ;   ISCC.exe /DAppVersion=0.1.0 /DSourceDir=<folder with leaf.exe, pdfium.dll,
-;            PDFium-LICENSE> /DIconFile=<leaf.ico> /DOutputDir=<folder> leaf.iss
+;            PDFium-LICENSE, JetBrainsMono-LICENSE> /DIconFile=<leaf.ico> /DOutputDir=<folder> leaf.iss
 ;
 ; It installs for the current user by default (no admin rights), into
 ; %LOCALAPPDATA%\Programs\Leaf, and offers an all-users install instead. It
@@ -58,6 +58,7 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; GroupDescription: 
 Source: "{#SourceDir}\leaf.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\pdfium.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\PDFium-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\JetBrainsMono-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Leaf was called Quire before 0.2.0. The same AppId makes this an upgrade of
 ; a Quire install, in its folder; clear what only the old name used.
