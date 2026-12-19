@@ -15,6 +15,15 @@
 //! - [`fonts`]: the list of fonts it opens
 //! - [`update`]: finding, downloading and installing a newer release
 
+/// A shortcut with the system's main modifier, Cmd on a Mac and Ctrl elsewhere:
+/// `secondary!("a")`.
+macro_rules! secondary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") { concat!("cmd-", $key) } else { concat!("ctrl-", $key) }
+    };
+}
+pub(crate) use secondary;
+
 pub mod file;
 mod fonts;
 pub mod icons;

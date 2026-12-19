@@ -132,7 +132,7 @@ impl PdfViewer {
                 let error = matches!(err, OpenError::WrongPassword).then(|| err.message());
                 self.overlay = Some(Overlay::Password { path, error });
                 self.password_input.update(cx, |input, cx| input.set_text("", cx));
-                self.password_input.focus_handle(cx).focus(window);
+                self.password_input.focus_handle(cx).focus(window, cx);
                 return;
             }
             Err(err) => {
@@ -215,7 +215,7 @@ impl PdfViewer {
         cx.global_mut::<Settings>().remember_recent(&path);
         self.sync_page_input(window, cx);
         self.save_soon(cx);
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
     }
 
     /// Has the engine read a document's outline, once its first page is drawn.
@@ -284,7 +284,7 @@ impl PdfViewer {
 
     pub(crate) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 

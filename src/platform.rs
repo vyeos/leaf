@@ -5,9 +5,10 @@
 //! desktops match the window's app id, `leaf`, to the installed
 //! `leaf.desktop` file (see the README).
 
-use gpui::{App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
+use crate::family::secondary;
+use gpui::{App, CursorHideMode, KeyBinding, Keystroke, Menu, MenuItem, SystemMenuType, Window, actions};
 
-actions!(leaf, [Quit]);
+actions!(leaf, [Quit, HideCursor]);
 
 /// The window's app id on Linux. It must match the name of the `.desktop` file.
 pub const APP_ID: &str = "leaf";
@@ -19,7 +20,14 @@ const ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png")
 /// Sets up Quit, and on macOS the menu bar and the Dock icon.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
+    // Being handled is all it is for.
+    cx.on_action(|_: &HideCursor, _| ());
+    cx.bind_keys([
+        KeyBinding::new(secondary!("q"), Quit, None),
+        KeyBinding::new(HIDE_CURSOR_KEY, HideCursor, None),
+    ]);
+    // Turning pages with the keys leaves the cursor be; full screen hides it.
+    cx.set_cursor_hide_mode(CursorHideMode::Never);
 
     if cfg!(target_os = "macos") {
         cx.set_menus(vec![Menu {
@@ -29,11 +37,24 @@ pub fn init(cx: &mut App) {
                 MenuItem::separator(),
                 MenuItem::action("Quit Leaf", Quit),
             ],
+            disabled: false,
         }]);
     }
 
     #[cfg(target_os = "macos")]
     set_dock_icon();
+}
+
+/// A key no keyboard has, bound to [`HideCursor`] for [`hide_cursor`].
+const HIDE_CURSOR_KEY: &str = "ctrl-alt-shift-f24";
+
+/// Hides the cursor until the pointer moves. GPUI only does that by itself, for
+/// a key that did something: press one.
+pub fn hide_cursor(window: &mut Window, cx: &mut App) {
+    let before = cx.cursor_hide_mode();
+    cx.set_cursor_hide_mode(CursorHideMode::OnTypingAndAction);
+    window.dispatch_keystroke(Keystroke::parse(HIDE_CURSOR_KEY).expect("a key"), cx);
+    cx.set_cursor_hide_mode(before);
 }
 
 /// Turns a `file://` URL from the system's "open file" event into a path,

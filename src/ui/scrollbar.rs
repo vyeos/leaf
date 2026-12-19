@@ -71,14 +71,14 @@ pub fn geometry(handle: &ScrollHandle, axis: Axis, both: bool) -> Option<Geometr
             f32::from(bounds.origin.y) + PAD,
             f32::from(bounds.size.height) - PAD * 2. - end_room,
             f32::from(bounds.size.height),
-            f32::from(max.height),
+            f32::from(max.y),
             -f32::from(offset.y),
         ),
         Axis::Horizontal => Geometry::new(
             f32::from(bounds.origin.x) + PAD,
             f32::from(bounds.size.width) - PAD * 2. - end_room,
             f32::from(bounds.size.width),
-            f32::from(max.width),
+            f32::from(max.x),
             -f32::from(offset.x),
         ),
     }
@@ -151,7 +151,7 @@ impl PdfViewer {
         let Some(drag) = self.scroll_drag else { return };
         let handle = self.scroll_handle_for(drag.target);
         let max = handle.max_offset();
-        let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
+        let both = f32::from(max.x) >= 1. && f32::from(max.y) >= 1.;
         let Some(geo) = geometry(handle, drag.axis, both) else { return };
         let to = geo.scroll_for(pointer, drag.grab);
         match drag.target {

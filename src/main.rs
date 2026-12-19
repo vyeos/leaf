@@ -25,8 +25,8 @@ mod ui;
 mod viewer;
 
 use gpui::{
-    App, AppContext, Application, Bounds, Pixels, Point, TitlebarOptions, WindowBounds, WindowDecorations,
-    WindowHandle, WindowOptions, point, px, size,
+    App, AppContext, Bounds, Global, Pixels, Point, QuitMode, Task, TitlebarOptions, WindowBounds,
+    WindowDecorations, WindowHandle, WindowOptions, point, px, size,
 };
 
 use std::path::PathBuf;
@@ -64,7 +64,8 @@ fn main() {
     // Starting the GPU takes a while: the engine opens the files meanwhile.
     let mut from_args = from_args.into_iter().map(|path| Opening::start(path, None)).collect::<Vec<_>>().into_iter();
 
-    let app = Application::new().with_assets(Assets);
+    // Leaf says itself when to quit: see `quit_without_windows`.
+    let app = gpui_platform::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
 
     // On macOS, "Open with Leaf" and double-clicking a PDF arrive as an
     // event rather than as a command-line argument. Queue the files until the
@@ -86,55 +87,71 @@ fn main() {
         family::bind_keys(cx);
         viewer::keys::bind_keys(cx);
         platform::init(cx);
-        // Closing the last window quits, on macOS too.
-        cx.on_window_closed(|cx| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+        cx.set_global(WindowsToCome(0));
+        cx.on_window_closed(|cx, _| quit_without_windows(cx)).detach();
 
-        // The command line's files, one tab each.
-        let Some(window) = open_window(None, from_args.next(), cx) else {
-            eprintln!("leaf: failed to open the main window");
-            cx.quit();
-            return;
-        };
-        for opening in from_args {
-            _ = window.update(cx, |viewer, window, cx| viewer.wait_for(opening, window, cx));
-        }
-
-        // Files from a later launch or the system: tabs in the frontmost Leaf
-        // window. A launch with no files, or no window to take them, gets a
-        // new window.
         cx.spawn(async move |cx| {
+            // The command line's files, one tab each.
+            let Some(window) = cx.update(|cx| open_window(None, from_args.next(), cx)).await else {
+                eprintln!("leaf: failed to open the main window");
+                return;
+            };
+            for opening in from_args {
+                _ = window.update(cx, |viewer, window, cx| viewer.wait_for(opening, window, cx));
+            }
+
+            // Files from a later launch or the system: tabs in the frontmost
+            // Leaf window. A launch with no files, or no window to take them,
+            // gets a new window.
             while let Ok(paths) = open_rx.recv_async().await {
-                _ = cx.update(|cx| {
-                    let front = cx
-                        .window_stack()
-                        .unwrap_or_else(|| cx.windows())
-                        .into_iter()
-                        .find_map(|w| w.downcast::<PdfViewer>());
-                    let mut paths = paths.into_iter();
-                    let window = match front {
-                        Some(window) if paths.len() > 0 => window,
-                        _ => match open_window(None, paths.next().map(|path| Opening::start(path, None)), cx) {
-                            Some(window) => window,
-                            None => return,
-                        },
-                    };
-                    _ = window.update(cx, |viewer, window, cx| {
-                        for path in paths {
-                            viewer.open_path(path, None, window, cx);
-                        }
-                        window.activate_window();
-                    });
-                    cx.activate(true);
+                let front = cx.update(|cx| {
+                    let windows = cx.window_stack().unwrap_or_else(|| cx.windows());
+                    windows.into_iter().find_map(|w| w.downcast::<PdfViewer>())
                 });
+                let mut paths = paths.into_iter();
+                let window = match front {
+                    Some(window) if paths.len() > 0 => window,
+                    _ => {
+                        let first = paths.next().map(|path| Opening::start(path, None));
+                        let Some(window) = cx.update(|cx| open_window(None, first, cx)).await else { continue };
+                        window
+                    }
+                };
+                _ = window.update(cx, |viewer, window, cx| {
+                    for path in paths {
+                        viewer.open_path(path, None, window, cx);
+                    }
+                    window.activate_window();
+                });
+                cx.update(|cx| cx.activate(true));
             }
         })
         .detach();
     });
+}
+
+/// Windows asked for and not there yet: GPUI opens them a moment later. The
+/// last tab of the last window, dragged out, closes one before the next opens.
+struct WindowsToCome(usize);
+
+impl Global for WindowsToCome {}
+
+/// Keeps Leaf running without a window, until [`window_came`].
+pub fn window_to_come(cx: &mut App) {
+    cx.global_mut::<WindowsToCome>().0 += 1;
+}
+
+/// The window is there, or never will be.
+pub fn window_came(cx: &mut App) {
+    cx.global_mut::<WindowsToCome>().0 -= 1;
+    quit_without_windows(cx);
+}
+
+/// Closing the last window quits, on macOS too.
+fn quit_without_windows(cx: &mut App) {
+    if cx.windows().is_empty() && cx.global::<WindowsToCome>().0 == 0 {
+        cx.quit();
+    }
 }
 
 /// Opens a Leaf window, centered or with its top-left corner at `origin`
@@ -143,7 +160,7 @@ pub fn open_window(
     origin: Option<Point<Pixels>>,
     initial: Option<Opening>,
     cx: &mut App,
-) -> Option<WindowHandle<PdfViewer>> {
+) -> Task<Option<WindowHandle<PdfViewer>>> {
     let window_size = size(px(1200.), px(720.));
     let bounds = match origin {
         // A torn-out tab: put the window's title bar under the pointer.
@@ -164,15 +181,22 @@ pub fn open_window(
         window_decorations: Some(WindowDecorations::Server),
         ..Default::default()
     };
+    window_to_come(cx);
     let window = cx.open_window(options, |window, cx| cx.new(|cx| PdfViewer::new(initial, window, cx)));
-    match window {
-        Ok(window) => {
-            cx.activate(true);
-            Some(window)
-        }
-        Err(err) => {
-            eprintln!("leaf: could not open a window: {err}");
-            None
-        }
-    }
+    cx.spawn(async move |cx| {
+        let window = window.await;
+        cx.update(|cx| {
+            window_came(cx);
+            match window {
+                Ok(window) => {
+                    cx.activate(true);
+                    Some(window)
+                }
+                Err(err) => {
+                    eprintln!("leaf: could not open a window: {err}");
+                    None
+                }
+            }
+        })
+    })
 }

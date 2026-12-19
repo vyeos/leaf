@@ -83,6 +83,7 @@ impl Render for PdfViewer {
         self.on_actions(root, cx)
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
             .child(watch_pointer(cx))
+            .child(document_view::hold_images(self.images_to_hold(), cx))
             // A tab let go outside the window moves to the window under the
             // pointer, or a new one. The OS keeps sending the mouse to this
             // window while the button is down, so the release lands here.
@@ -118,10 +119,6 @@ impl Render for PdfViewer {
             .child(main)
             .when(!fullscreen && !self.frame.islands && self.has_document(), |d| {
                 d.child(self.render_controls(window, cx))
-            })
-            // With the controls, the cursor goes.
-            .when(fullscreen && !self.chrome.visible, |d| {
-                d.child(div().absolute().inset_0().cursor(CursorStyle::None))
             })
             .children(self.render_overlay(window, cx))
             // An open menu closes on a press anywhere else; this layer sits under

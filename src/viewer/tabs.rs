@@ -172,7 +172,7 @@ impl PdfViewer {
         self.update_window_title(window);
         self.sync_page_input(window, cx);
         self.save_soon(cx);
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
@@ -293,6 +293,8 @@ impl PdfViewer {
         // Out of this window, then into the other one once this update is done.
         let was_last = self.tabs.len() == 1;
         self.close_tab(index, window, cx);
+        // This window may be the only one, and it goes first.
+        crate::window_to_come(cx);
         if was_last {
             window.remove_window();
         }
@@ -312,9 +314,10 @@ impl PdfViewer {
                     });
                 }
                 None => {
-                    crate::open_window(Some(screen), Some(Opening::start(path, password)), cx);
+                    crate::open_window(Some(screen), Some(Opening::start(path, password)), cx).detach();
                 }
             }
+            crate::window_came(cx);
         });
     }
 }

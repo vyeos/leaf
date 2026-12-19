@@ -267,7 +267,7 @@ impl PdfViewer {
     /// A new window's viewer, showing `initial` once it is open.
     pub fn new(initial: Option<Opening>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        focus_handle.focus(window);
+        focus_handle.focus(window, cx);
 
         let page_input = cx.new(|cx| TextInput::new("", window, cx));
         let search_input = cx.new(|cx| TextInput::new("Find in document", window, cx));

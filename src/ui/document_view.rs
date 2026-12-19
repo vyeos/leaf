@@ -53,7 +53,7 @@ impl PdfViewer {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     this.clear_selection(cx);
                 }),
             )
@@ -63,7 +63,7 @@ impl PdfViewer {
         // shows along the top; whatever is ready stays visible underneath.
         let working = (self.search_open && self.search.busy()) || out_of_patience(self.drawing_since, window);
         let max = self.scroll_handle.max_offset();
-        let both = f32::from(max.width) >= 1. && f32::from(max.height) >= 1.;
+        let both = f32::from(max.x) >= 1. && f32::from(max.y) >= 1.;
         let dragging = |axis| self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Pages && d.axis == axis);
         let (drag_v, drag_h) = (dragging(Axis::Vertical), dragging(Axis::Horizontal));
         // The reading area holds keyboard focus and the `Reader` key context; the
@@ -82,7 +82,7 @@ impl PdfViewer {
                     .size_full()
                     .overflow_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .child(content),
             )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
@@ -94,7 +94,7 @@ impl PdfViewer {
                     |_, _, _| (),
                     move |bounds, _, window, _| {
                         let view = view.clone();
-                        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                        window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                             let ctrl = event.modifiers.control || event.modifiers.platform;
                             if phase != DispatchPhase::Capture
                                 || !ctrl
@@ -151,19 +151,21 @@ impl PdfViewer {
                     offset: point(px(0.0), px(6.0)),
                     blur_radius: px(24.0),
                     spread_radius: px(-6.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: theme::page_shadow().opacity(0.6),
                     offset: point(px(0.0), px(1.0)),
                     blur_radius: px(3.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ])
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     this.begin_selection(i, event.position, event.click_count, cx);
                     cx.stop_propagation();
                 }),
@@ -237,6 +239,21 @@ pub(super) fn paint_layers(
     )
     .absolute()
     .size_full()
+}
+
+/// Keeps the textures of `images` for the next frame, shown in this one or not.
+pub(super) fn hold_images(images: Vec<Rc<GpuImage>>, cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, cx| {
+            if images.iter().any(|image| image.hold(window).is_err()) {
+                cx.defer(move |cx| _ = view.update(cx, |viewer, cx| viewer.images_lost(cx)));
+            }
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Where a layer goes in the window, and which part of the page it covers.

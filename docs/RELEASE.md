@@ -53,7 +53,6 @@ scripts/install.ps1             Windows one-line install, update and uninstall
 scripts/install.sh              Linux and macOS one-line install, update and uninstall
 scripts/macos-bundle.sh         builds Leaf.app from a binary and a PDFium folder
 .gitattributes                  binary files, and LF for shell and YAML
-patches/                        local fixes for broken dependencies (xattr)
 BUILDING.md                     building from source, step by step, per system
 ```
 
@@ -251,9 +250,6 @@ it.
 
 ## Things that bit us
 
-- `xattr` 0.2.3, pulled in by GPUI, broke on a new `libc`. It is patched
-  under `patches/` with `[patch.crates-io]`; `patches/README.md` says when to
-  drop it.
 - Binary files are marked in `.gitattributes`, and shell and YAML files are
   `eol=lf`, or Windows checkouts break the scripts.
 - Release builds on Windows set `windows_subsystem = "windows"` so no console

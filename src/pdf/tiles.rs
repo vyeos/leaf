@@ -2,9 +2,9 @@
 //! of the screen and not of the page: at 400% only the part in view exists.
 
 /// Tiles are at least this wide and high (and less than twice that) wherever
-/// the page is. GPUI packs images below 1024 px together into textures it
-/// only frees whole; one this size gets a texture of its own, exactly as
-/// large, freed the moment the tile goes.
+/// the page is. GPUI packs images of up to 512 px together into textures it
+/// only frees whole; a larger one gets a texture of its own, exactly as large,
+/// freed the moment the tile goes.
 const TILE: i32 = 1024;
 
 /// A rectangle in a page's device pixels; `x1` and `y1` are past its end.

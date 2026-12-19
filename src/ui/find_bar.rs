@@ -58,7 +58,7 @@ impl PdfViewer {
             .child(
                 text_field(&self.search_input, window, cx)
                     .min_w_0()
-                    .map(|d| if self.frame.islands { d.flex_1() } else { d.flex_shrink().w(px(FIELD_W)) })
+                    .map(|d| if self.frame.islands { d.flex_1() } else { d.flex_shrink(1.).w(px(FIELD_W)) })
                     .mr(px(4.))
                     .gap(px(8.))
                     .children(status.map(|status| {

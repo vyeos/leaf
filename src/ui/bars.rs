@@ -294,5 +294,5 @@ impl PdfViewer {
 
 /// `menu` over the control that opened it (its `relative()` parent).
 fn above(menu: impl IntoElement) -> impl IntoElement {
-    popover(Corner::TopRight, Corner::BottomRight, menu)
+    popover(Anchor::TopRight, Anchor::BottomRight, menu)
 }

@@ -16,6 +16,7 @@
 
 use super::{Overlay, PdfViewer, ZoomMode};
 use crate::family::panel::{Page, Shortcuts};
+use crate::family::secondary;
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
 
@@ -56,25 +57,25 @@ pub fn bind_keys(cx: &mut App) {
     let viewer = Some("Viewer");
     let reader = Some("Reader");
     cx.bind_keys([
-        KeyBinding::new("secondary-o", Open, viewer),
-        KeyBinding::new("secondary-t", NewTab, viewer),
-        KeyBinding::new("secondary-n", NewWindow, viewer),
-        KeyBinding::new("secondary-w", CloseTab, viewer),
+        KeyBinding::new(secondary!("o"), Open, viewer),
+        KeyBinding::new(secondary!("t"), NewTab, viewer),
+        KeyBinding::new(secondary!("n"), NewWindow, viewer),
+        KeyBinding::new(secondary!("w"), CloseTab, viewer),
         KeyBinding::new("ctrl-tab", NextTab, viewer),
         KeyBinding::new("ctrl-shift-tab", PrevTab, viewer),
         KeyBinding::new("ctrl-pagedown", NextTab, viewer),
         KeyBinding::new("ctrl-pageup", PrevTab, viewer),
-        KeyBinding::new("secondary-f", Find, viewer),
-        KeyBinding::new("secondary-c", CopySelection, viewer),
-        KeyBinding::new("secondary-=", ZoomIn, viewer),
-        KeyBinding::new("secondary--", ZoomOut, viewer),
-        KeyBinding::new("secondary-0", FitPage, viewer),
-        KeyBinding::new("secondary-1", ActualSize, viewer),
-        KeyBinding::new("secondary-2", FitWidth, viewer),
-        KeyBinding::new("secondary-g", GoToPage, viewer),
-        KeyBinding::new("secondary-b", ToggleSidebar, viewer),
+        KeyBinding::new(secondary!("f"), Find, viewer),
+        KeyBinding::new(secondary!("c"), CopySelection, viewer),
+        KeyBinding::new(secondary!("="), ZoomIn, viewer),
+        KeyBinding::new(secondary!("-"), ZoomOut, viewer),
+        KeyBinding::new(secondary!("0"), FitPage, viewer),
+        KeyBinding::new(secondary!("1"), ActualSize, viewer),
+        KeyBinding::new(secondary!("2"), FitWidth, viewer),
+        KeyBinding::new(secondary!("g"), GoToPage, viewer),
+        KeyBinding::new(secondary!("b"), ToggleSidebar, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
-        KeyBinding::new("secondary-,", ToggleSettings, viewer),
+        KeyBinding::new(secondary!(","), ToggleSettings, viewer),
         KeyBinding::new("escape", Escape, viewer),
         KeyBinding::new("escape", Escape, Some("Dialog")),
         KeyBinding::new("left", PrevPage, reader),
@@ -88,8 +89,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstPage, reader),
         KeyBinding::new("end", LastPage, reader),
         // Mac keyboards have no Home / End.
-        KeyBinding::new("secondary-up", FirstPage, reader),
-        KeyBinding::new("secondary-down", LastPage, reader),
+        KeyBinding::new(secondary!("up"), FirstPage, reader),
+        KeyBinding::new(secondary!("down"), LastPage, reader),
         KeyBinding::new("shift-/", ToggleHelp, reader),
         KeyBinding::new("?", ToggleHelp, reader),
         KeyBinding::new("f", ToggleFullscreen, reader),
@@ -199,7 +200,7 @@ impl PdfViewer {
             // The tab row's + button.
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
-                crate::open_window(None, None, cx);
+                crate::open_window(None, None, cx).detach();
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_active_tab(window, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
@@ -255,7 +256,7 @@ impl PdfViewer {
             self.close_overlay(window, cx);
         } else if self.page_input.read(cx).is_focused(window) {
             self.reset_page_input(window, cx);
-            self.focus_handle.focus(window);
+            self.focus_handle.focus(window, cx);
         } else if self.search_open {
             self.close_find(window, cx);
         } else if self.has_selection() {
@@ -281,7 +282,7 @@ impl PdfViewer {
     /// Go to page: focus the page box with its number selected.
     pub(crate) fn focus_page_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.page_input.focus_handle(cx);
-        handle.focus(window);
+        handle.focus(window, cx);
         self.page_input.update(cx, |input, cx| input.select_all_text(cx));
     }
 
@@ -299,7 +300,7 @@ impl PdfViewer {
                 let count = self.page_count();
                 match raw.parse::<usize>() {
                     Ok(n) if count > 0 => {
-                        self.focus_handle.focus(window);
+                        self.focus_handle.focus(window, cx);
                         self.jump_to_page(n.clamp(1, count) - 1, window, cx);
                         // Show the clamped value even if the page didn't change.
                         self.reset_page_input(window, cx);

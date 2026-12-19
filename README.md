@@ -121,7 +121,6 @@ docs/           DESIGN.md, ARCHITECTURE.md, RELEASE.md, and the screenshots
 scripts/        install.ps1 and install.sh, the terminal installers;
                 macos-bundle.sh, which builds Leaf.app
 installer/      the Windows installer (Inno Setup) and Linux packages (nfpm)
-patches/        a patched copy of xattr (see patches/README.md)
 .github/        ci.yml, which builds and tests every push on all three systems;
                 release.yml, which builds, tests and publishes the installers
 ```

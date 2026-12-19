@@ -387,7 +387,7 @@ impl Settings {
                     let applied = cx.background_executor().spawn(async move { update::apply(app, &prepared) }).await;
                     match applied {
                         Ok(()) => {
-                            cx.update(|cx| cx.quit()).ok();
+                            cx.update(|cx| cx.quit());
                         }
                         Err(err) => {
                             this.update(cx, |s, cx| {
@@ -559,7 +559,7 @@ impl Settings {
             .relative()
             .child(control)
             // Upward: the fonts are near the bottom, where there is no room for it.
-            .children(list.map(|list| kit::popover(Corner::TopRight, Corner::BottomRight, list)));
+            .children(list.map(|list| kit::popover(Anchor::TopRight, Anchor::BottomRight, list)));
         row(name, about, false, control)
     }
 

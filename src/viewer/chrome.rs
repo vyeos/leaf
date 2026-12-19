@@ -3,6 +3,7 @@
 
 use super::{PdfViewer, layout::ISLANDS_APART};
 use crate::family::kit::{ISLAND_GAP, ISLAND_H};
+use crate::platform;
 use gpui::*;
 use std::time::{Duration, Instant};
 
@@ -87,6 +88,8 @@ impl PdfViewer {
         }
         self.chrome.visible = false;
         self.chrome.generation += 1;
+        // Once this view is free again: the key comes back to it.
+        window.defer(cx, platform::hide_cursor);
         cx.notify();
         None
     }

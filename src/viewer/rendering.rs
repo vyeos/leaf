@@ -34,9 +34,9 @@ const AHEAD: f32 = 1.5;
 const BEHIND: f32 = 0.5;
 /// Pages past the view with a small image to stand in for them.
 const PREVIEWS_AHEAD: usize = 3;
-/// Thumbnails kept beyond those wanted now. A Letter page 300 px wide is about
-/// 0.5 MB.
-const SPARE_THUMBS: usize = 32;
+/// Thumbnails kept beyond those wanted now: a Letter page 360 px wide is about
+/// 0.7 MB, and quick to draw again.
+const SPARE_THUMBS: usize = 4;
 /// Pages whose characters are kept beyond those wanted now, at 20 bytes each
 /// for a few thousand characters.
 const SPARE_CHARS: usize = 6;
@@ -59,6 +59,10 @@ impl PageCache {
     pub fn take_images(&mut self) -> Vec<Rc<GpuImage>> {
         let thumbs = std::mem::take(&mut self.thumbs).into_values().map(|(_, image)| image);
         std::mem::take(&mut self.tiles).into_values().chain(thumbs).collect()
+    }
+
+    fn images(&self) -> impl Iterator<Item = &Rc<GpuImage>> {
+        self.tiles.values().chain(self.thumbs.values().map(|(_, image)| image))
     }
 
     fn has_page(&self, page: usize) -> bool {
@@ -168,6 +172,13 @@ impl PdfViewer {
         for image in self.trash.drain(..) {
             cx.drop_image(image, Some(window));
         }
+    }
+
+    /// Every image there is, of the tabs in the background too. Each frame has
+    /// to hold them all, or GPUI frees their textures: see [`GpuImage::hold`].
+    pub(crate) fn images_to_hold(&self) -> Vec<Rc<GpuImage>> {
+        let parked = self.tabs.iter().filter_map(|t| t.parked.as_ref()).map(|t| &t.cache);
+        parked.chain([&self.cache]).flat_map(PageCache::images).cloned().collect()
     }
 
     /// Forgets every image of the document on screen.

@@ -264,7 +264,7 @@ impl PdfViewer {
                     this.close_menu(cx);
                 },
             )));
-        popover(Corner::BottomLeft, Corner::TopLeft, panel)
+        popover(Anchor::BottomLeft, Anchor::TopLeft, panel)
     }
 }
 

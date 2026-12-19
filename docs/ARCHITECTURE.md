@@ -17,7 +17,8 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
 
 ## Stack
 
-- **Rust 2024 edition, GPUI `0.2.2`** from crates.io, and no component
+- **Rust 2024 edition, GPUI `0.3.0`** from crates.io, with `gpui_platform` to
+  open windows on each system, and no component
   library. The pieces a kit would give are the house's own: buttons, menus,
   dialogs, the text input and the rest in `src/family/`, shared with Still and
   Reel; the scroll bars, which only Leaf needs, in `src/ui/`.
@@ -34,7 +35,7 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
 ## Code layout
 
 ```text
-Cargo.toml        version, dependencies, the release profile, patches
+Cargo.toml        version, dependencies, the release profile
 build.rs          renders the logo SVGs into the app icon (see RELEASE.md)
 src/
   main.rs         opening windows, fonts, key bindings, "Open with" events
@@ -175,19 +176,22 @@ The house rules, as Leaf keeps them:
    only in `cx.drop_image`, and while a window is being updated that skips the
    window itself unless it is passed in. So images go to `trash`, which `render`
    empties with the window at hand.
-8. **Keep pixels once.** GPUI keeps an image's pixels in memory after uploading
-   them. `GpuImage` swaps the image for an empty one with the same id after the
-   first paint. If the GPU is reset the textures are gone, `paint` says so, and
-   `images_lost` draws everything again.
-9. **Tiles are at least 1,024 px a side** where the page is. GPUI packs smaller
-   images together in textures it only frees whole; from that size each has its
-   own, freed at once.
+8. **Keep pixels once, and hold the textures.** GPUI keeps an image's pixels in
+   memory after uploading them. `GpuImage` swaps the image for an empty one with
+   the same id after the first paint. GPUI also frees the texture of an image a
+   frame does without, so every frame holds all the images there are, shown or
+   not, the parked tabs' too (`hold_images`). An image kept anywhere new has to
+   be in `images_to_hold`. If a texture is gone, as when the GPU is reset,
+   `paint` says so and `images_lost` draws everything again.
+9. **Tiles are at least 1,024 px a side** where the page is. GPUI packs images
+   of up to 512 px together in textures it only frees whole; larger ones each
+   have their own, freed at once.
 10. **Coalesce wake-ups**: the engine's one-shot signal, and settings writes
     debounced by 700 ms.
 11. **Bound memory, and write the bound down:**
     - Tiles: `TILE_BYTES` (96 MB), or what is on screen if that is more. Looking
       ahead, 1.5 views the way the reader goes and 0.5 back, stays within it.
-    - Thumbnails: those wanted and `SPARE_THUMBS` (32) more.
+    - Thumbnails: those wanted and `SPARE_THUMBS` (4) more.
     - Characters: the pages wanted and `SPARE_CHARS` (6) more.
     - The text for search: about 5 KB a page, from when the find bar opens until
       the tab closes.
@@ -287,11 +291,11 @@ start its own update checks.
   window; queue macOS `on_open_urls` events and forwarded launches until a window exists, then open
   them as a tab in the frontmost Leaf window (a new window if none is open);
   quit when the last window closes. `open_window` is also what Ctrl N and a
-  tab dragged out of the window use.
+  tab dragged out of the window use. GPUI opens windows a moment after they are
+  asked for, so `WindowsToCome` keeps Leaf running when the last tab of the last
+  window is dragged out.
 - `assets.rs`: icons and fonts with `include_bytes!` behind GPUI's
   `AssetSource`.
-- `patches/xattr`: `xattr` 0.2.3, pulled in by GPUI, patched for libc's
-  removed `ENOATTR` on Linux (see `patches/README.md` for when to drop it).
 - `settings.rs`: a small line-based `state.txt` in the per-user settings
   folder, with no extra dependencies. It is loaded once in `main.rs` into a
   GPUI global that every window reads and writes, so two windows never save

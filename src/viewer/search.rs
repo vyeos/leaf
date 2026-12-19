@@ -83,7 +83,7 @@ impl Search {
 impl PdfViewer {
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let was_open = std::mem::replace(&mut self.search_open, true);
-        self.search_input.focus_handle(cx).focus(window);
+        self.search_input.focus_handle(cx).focus(window, cx);
         self.search_input.update(cx, |input, cx| input.select_all_text(cx));
         if !was_open {
             self.search.origin = self.current_page;
@@ -102,7 +102,7 @@ impl PdfViewer {
         if let Some(doc) = &self.doc {
             engine().stop_reading(&doc.handle);
         }
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 

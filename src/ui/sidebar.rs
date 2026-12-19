@@ -33,7 +33,7 @@ impl PdfViewer {
             .border_color(theme::border())
             // A press in the sidebar gives the keys back to the pages, so the
             // arrows page on after clicking a thumbnail.
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, _| this.focus_handle.focus(window)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.focus_handle.focus(window, cx)))
             .child(self.render_sidebar_tabs(cx))
             .child(match self.sidebar_tab {
                 SidebarTab::Thumbnails => self.render_thumbnails(cx).into_any_element(),
@@ -63,7 +63,7 @@ impl PdfViewer {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.thumb_scroll_handle)
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
 
         let Some(doc) = &self.doc else {
             return div().flex_1().min_h_0().child(list);
@@ -231,7 +231,7 @@ impl PdfViewer {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.outline_scroll_handle)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .px(px(LIST_PAD))
                     .pb(px(LIST_PAD))
                     .child(
