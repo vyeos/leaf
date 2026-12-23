@@ -134,8 +134,11 @@ waits to be collected is left out, so nothing is drawn twice.
 **Order of work** (`State::next` in `pdf/schedule.rs`): `ask` (opening, copying
 text, properties), closing, tiles on screen, characters and previews, the
 outline, then reading text for search in turns with thumbnails and tiles ahead.
-When pages have been taking over 40 ms, previews go before tiles and tiles are
-drawn one at a time, so there is something to see sooner.
+When pages have been taking over 40 ms, a page's preview goes before its tiles
+and tiles are drawn one at a time, so there is something to see sooner. Previews
+of the pages to come go before tiles only while the reader is scrolling
+(`Plan::scrolling`): they keep a fast scroll from showing blank pages, but after
+a jump each would keep the page on screen waiting.
 
 **Drawing can stop.** Pages are drawn with PDFium's progressive functions. The
 engine is poked through an `AtomicBool` when something urgent comes or the
@@ -146,6 +149,12 @@ run in a pause must not disturb the page being drawn (`Document::drawing`).
 **Results** belong to the plan's `epoch`, which goes up with another document or
 tone; older ones are dropped. The window is woken through its `WakeSignal` and
 collects all that is ready at once.
+
+**Memory.** PDFium keeps every object it has read until the document closes, so
+going through a file of scans once kept all of it in memory. `Document::shed`
+opens the document afresh over the same open file and closes the old one: while
+reading text, each time 32 MB were read, and when idle, after 8 MB. It takes a few
+milliseconds. A file written over since it was opened keeps the old one.
 
 **Opening** starts in `main.rs` before GPUI does, as setting up the GPU takes a
 few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
@@ -196,7 +205,9 @@ The house rules, as Leaf keeps them:
     - Characters: the pages wanted and `SPARE_CHARS` (6) more.
     - The text for search: about 5 KB a page, from when the find bar opens until
       the tab closes.
-    - PDFium: three loaded pages a document, and none after 2 s of rest.
+    - PDFium: `LOADED_PAGES` (4) a document, and none after 2 s of rest. A page
+      drawn for the sidebar is the first to go. What it keeps of the file is
+      let go as above.
     - Tabs in the background: `PARKED_THUMBS` (6) thumbnails either side, and for
       the last `PARKED_SHARP` (2) the tiles they had on screen.
 12. **Only build what is visible.** The page area places just the pages near

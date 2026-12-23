@@ -139,15 +139,17 @@ pub struct Drawing {
 }
 
 impl Drawing {
-    /// Sets up to draw `area` of a page. `pixels` is a buffer to reuse.
+    /// Sets up to draw `area` of a page. `pixels` is a buffer to reuse;
+    /// `passing` is for [`Document::page`].
     pub fn new(
         doc: &mut Document,
         raster: Raster,
         area: PixelRect,
         poke: &'static AtomicBool,
         mut pixels: Vec<u8>,
+        passing: bool,
     ) -> anyhow::Result<Self> {
-        let page = doc.page(raster.page)?;
+        let page = doc.page(raster.page, passing)?;
         pixels.resize(area.bytes(), 0);
         let (w, h) = (area.width(), area.height());
         // SAFETY: a buffer of exactly this size and stride, which outlives
@@ -274,7 +276,7 @@ mod tests {
     static POKED: AtomicBool = AtomicBool::new(true);
 
     fn draw(doc: &mut Document, raster: Raster, area: PixelRect, poke: &'static AtomicBool) -> (Vec<u8>, usize) {
-        let mut drawing = Drawing::new(doc, raster, area, poke, Vec::new()).unwrap();
+        let mut drawing = Drawing::new(doc, raster, area, poke, Vec::new(), false).unwrap();
         let mut steps = 1;
         while drawing.resume().unwrap() == Progress::Paused {
             steps += 1;
@@ -295,7 +297,7 @@ mod tests {
     fn tiles_are_the_page_cut_up() {
         fixtures::with(TestPdf::new().page(&fixtures::busy_page()), |doc| {
             let raster = Raster { page: 0, w: 2448, h: 3168 };
-            let mut whole = Drawing::new(doc, raster, raster.rect(), &CALM, Vec::new()).unwrap();
+            let mut whole = Drawing::new(doc, raster, raster.rect(), &CALM, Vec::new(), false).unwrap();
             whole.resume().unwrap();
             for key in raster.tiles_in(raster.rect()) {
                 let (tile, _) = draw(doc, raster, key.rect(), &CALM);

@@ -176,16 +176,7 @@ impl PdfViewer {
                 true if blank => page.child(page_skeleton(i, w, skeleton)),
                 true => page,
             })
-            .children(
-                matches
-                    .into_iter()
-                    .map(move |(r, active)| {
-                        overlay_rect(r, w, h, if active { theme::match_active(dark_paper) } else { theme::match_bg() })
-                            .when(active, |el| {
-                                el.border_1().border_color(theme::match_active_edge(dark_paper))
-                            })
-                    }),
-            )
+            .when(!matches.is_empty(), |page| page.child(paint_matches(matches, dark_paper)))
             .children(
                 selection
                     .into_iter()
@@ -333,13 +324,39 @@ fn page_skeleton(i: usize, page_w: f32, fill: Hsla) -> impl IntoElement {
         )
 }
 
+/// The find results on a page, in one element however many there are: a common
+/// letter can be found thousands of times.
+fn paint_matches(matches: Vec<(NormRect, bool)>, dark_paper: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |page, _, window, _| {
+            let (w, h) = (f32::from(page.size.width), f32::from(page.size.height));
+            let on_screen = window.content_mask().bounds;
+            for &(rect, active) in &matches {
+                let on_page = overlay_bounds(rect, w, h);
+                let bounds = Bounds::new(page.origin + on_page.origin, on_page.size);
+                if !bounds.intersects(&on_screen) {
+                    continue;
+                }
+                let (fill, border) =
+                    if active { (theme::match_active(dark_paper), 1.) } else { (theme::match_bg(), 0.) };
+                let edge = theme::match_active_edge(dark_paper);
+                window.paint_quad(quad(bounds, px(2.), fill, px(border), edge, BorderStyle::default()));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {
-    div()
-        .absolute()
-        .left(px(rect.left * page_w - 1.0))
-        .top(px(rect.top * page_h - 1.0))
-        .w(px((rect.width * page_w).max(2.0) + 2.0))
-        .h(px((rect.height * page_h).max(2.0) + 2.0))
-        .rounded(px(2.))
-        .bg(fill)
+    let Bounds { origin, size } = overlay_bounds(rect, page_w, page_h);
+    div().absolute().left(origin.x).top(origin.y).w(size.width).h(size.height).rounded(px(2.)).bg(fill)
+}
+
+/// Where a mark over part of a page goes on it: a little larger than the part.
+fn overlay_bounds(rect: NormRect, page_w: f32, page_h: f32) -> Bounds<Pixels> {
+    let origin = point(px(rect.left * page_w - 1.), px(rect.top * page_h - 1.));
+    let (w, h) = ((rect.width * page_w).max(2.) + 2., (rect.height * page_h).max(2.) + 2.);
+    Bounds::new(origin, size(px(w), px(h)))
 }

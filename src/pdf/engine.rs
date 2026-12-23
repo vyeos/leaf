@@ -35,6 +35,10 @@ use std::{
 /// With nothing to do for this long, the engine lets go of loaded pages and
 /// its drawing buffer.
 const IDLE_AFTER: Duration = Duration::from_secs(2);
+/// What PDFium may read of a file, and so keep in memory, before the document
+/// is opened afresh: while going through the text, and when idle.
+const SHED_READING: usize = 32 << 20;
+const SHED_IDLE: usize = 8 << 20;
 /// Pages that take longer than this to draw are slow: a small preview comes
 /// first, and tiles one at a time, so there is something to see.
 const SLOW: Duration = Duration::from_millis(40);
@@ -274,8 +278,8 @@ impl Worker {
             match self.next() {
                 Task::Job(job) => job(&mut self.docs),
                 Task::Close(ids) => ids.iter().for_each(|id| _ = self.docs.remove(id)),
-                Task::Draw { window, epoch, doc, tone, subject } => {
-                    let done = self.draw(window, doc, tone, &subject).unwrap_or_else(|_| {
+                Task::Draw { window, epoch, doc, tone, subject, passing } => {
+                    let done = self.draw(window, doc, tone, &subject, passing).unwrap_or_else(|_| {
                         vec![Done::Failed(subject.raster().page)]
                     });
                     self.hand_over(window, epoch, done);
@@ -307,8 +311,12 @@ impl Worker {
             state = woken;
             if timeout.timed_out() {
                 drop(state);
-                self.docs.values_mut().for_each(Document::unload_pages);
+                for doc in self.docs.values_mut() {
+                    doc.unload_pages();
+                    doc.shed(SHED_IDLE);
+                }
                 self.buffer = Vec::new();
+                give_back_memory();
                 rested = true;
                 state = self.shared.lock();
             }
@@ -317,13 +325,20 @@ impl Worker {
 
     /// Draws, stopping when nobody wants it any more: then there is nothing in
     /// the result.
-    fn draw(&mut self, window: u64, id: DocId, tone: PageTone, subject: &Subject) -> anyhow::Result<Vec<Done>> {
+    fn draw(
+        &mut self,
+        window: u64,
+        id: DocId,
+        tone: PageTone,
+        subject: &Subject,
+        passing: bool,
+    ) -> anyhow::Result<Vec<Done>> {
         let Some(doc) = self.docs.get_mut(&id) else { return Ok(Vec::new()) };
         let raster = subject.raster();
         let buffer = std::mem::take(&mut self.buffer);
         let started = Instant::now();
         doc.drawing = Some(raster.page);
-        let drawn = Drawing::new(doc, raster, subject.area(), &self.shared.poke, buffer)
+        let drawn = Drawing::new(doc, raster, subject.area(), &self.shared.poke, buffer, passing)
             .and_then(|drawing| self.finish(window, drawing));
         if let Some(doc) = self.docs.get_mut(&id) {
             doc.drawing = None;
@@ -373,7 +388,10 @@ impl Worker {
     }
 
     fn read(&mut self, doc: DocId, page: usize, index: &TextIndex) {
-        let text = self.docs.get_mut(&doc).and_then(|doc| doc.page_text(page).ok());
+        let text = self.docs.get_mut(&doc).and_then(|doc| {
+            doc.shed(SHED_READING);
+            doc.page_text(page).ok()
+        });
         index.set(page, text.unwrap_or_default());
         let mut state = self.shared.lock();
         if let Some(reading) = state.reading.iter_mut().find(|r| r.doc == doc)
@@ -382,6 +400,19 @@ impl Worker {
             reading.told = Instant::now();
             reading.signal.notify();
         }
+    }
+}
+
+/// glibc keeps freed memory for itself where it is in small pieces, as PDFium
+/// leaves it. Other systems' allocators give it back on their own.
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: takes a plain number, and may be called at any time.
+        unsafe { malloc_trim(0) };
     }
 }
 

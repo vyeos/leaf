@@ -209,6 +209,8 @@ pub struct PdfViewer {
     pub(crate) last_layout: RefCell<Option<(layout::LayoutKey, Rc<Layout>)>>,
     pub(crate) last_scroll_y: f32,
     pub(crate) going_up: bool,
+    /// When the view last moved on, unless it jumped.
+    pub(crate) scrolled_at: Option<Instant>,
     /// Since when part of what is on screen has been missing.
     pub(crate) drawing_since: Option<Instant>,
     /// Since when a page on screen has had nothing at all to show.
@@ -347,6 +349,7 @@ impl PdfViewer {
             last_layout: RefCell::new(None),
             last_scroll_y: 0.0,
             going_up: false,
+            scrolled_at: None,
             drawing_since: None,
             blank_since: None,
             is_zooming: false,

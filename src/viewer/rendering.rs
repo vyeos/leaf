@@ -21,7 +21,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// Bytes of tiles kept (four a pixel, on the GPU only). What is on screen is
@@ -32,6 +32,8 @@ const TILE_BYTES: usize = 96 << 20;
 /// the other way.
 const AHEAD: f32 = 1.5;
 const BEHIND: f32 = 0.5;
+/// How long after moving the view still counts as scrolling.
+const SCROLLING_FOR: Duration = Duration::from_millis(200);
 /// Pages past the view with a small image to stand in for them.
 const PREVIEWS_AHEAD: usize = 3;
 /// Thumbnails kept beyond those wanted now: a Letter page 360 px wide is about
@@ -232,6 +234,9 @@ impl PdfViewer {
         let view = self.view();
         if view.y != self.last_scroll_y {
             self.going_up = view.y < self.last_scroll_y;
+            // Further than that is a jump.
+            let near = (view.y - self.last_scroll_y).abs() < view.h * 2.;
+            self.scrolled_at = near.then(Instant::now);
             self.last_scroll_y = view.y;
         }
 
@@ -320,6 +325,7 @@ impl PdfViewer {
             epoch: self.epoch,
             doc: doc.handle.id(),
             tone: self.tone,
+            scrolling: self.scrolled_at.is_some_and(|at| at.elapsed() < SCROLLING_FOR),
             visible: if self.is_zooming { Vec::new() } else { missing_now },
             ahead: ahead.into_iter().filter(missing).collect(),
             chars: chars.iter().copied().filter(|p| !cache.chars.contains_key(p)).collect(),
