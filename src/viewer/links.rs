@@ -8,8 +8,8 @@ use gpui::*;
 const CLICK_WITHIN: f32 = 4.;
 
 impl PdfViewer {
-    /// The link at a window position, and its page.
-    pub(crate) fn link_at(&self, position: Point<Pixels>) -> Option<(usize, LinkTarget)> {
+    /// The page at a window position, and where on it, in parts of the page.
+    pub(crate) fn page_under(&self, position: Point<Pixels>) -> Option<(usize, (f32, f32))> {
         let bounds = self.scroll_handle.bounds();
         if !bounds.contains(&position) {
             return None;
@@ -19,9 +19,14 @@ impl PdfViewer {
         let y = f32::from(position.y - bounds.origin.y) + sy;
         let layout = self.layout();
         let slot = layout.visible(y, y, 0).iter().find(|s| x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h)?;
-        let (nx, ny) = ((x - slot.x) / slot.w, (y - slot.y) / slot.h);
-        let link = self.cache.links.get(&slot.index)?.iter().find(|l| l.rect.contains(nx, ny))?;
-        Some((slot.index, link.target.clone()))
+        Some((slot.index, ((x - slot.x) / slot.w, (y - slot.y) / slot.h)))
+    }
+
+    /// The link at a window position, and its page.
+    pub(crate) fn link_at(&self, position: Point<Pixels>) -> Option<(usize, LinkTarget)> {
+        let (page, (x, y)) = self.page_under(position)?;
+        let link = self.cache.links.get(&page)?.iter().find(|l| l.rect.contains(x, y))?;
+        Some((page, link.target.clone()))
     }
 
     /// Finds the link under the pointer, after either has moved; whether that

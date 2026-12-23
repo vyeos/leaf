@@ -71,6 +71,7 @@ src/
     images.rs       images that are only kept on the GPU
     layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
     navigation.rs   pages, scrolling, the sidebar
+    context_menu.rs the menu a right click on the pages opens
     history.rs      back and forward after a jump
     links.rs        the link under the pointer, and following it
     zoom.rs         zoom modes and steps, zooming at the pointer

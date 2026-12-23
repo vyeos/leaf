@@ -20,6 +20,7 @@ Runs on Windows, macOS and Linux.
 | Zoom | Ctrl = / Ctrl - to zoom, fit page (Ctrl 0), actual size (Ctrl 1), fit width (Ctrl 2), presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
+| Right click | Copy the selection, the page's text or a link; back and forward; zoom; print |
 | Print | Ctrl P, with the system's own dialog: printer, pages and copies. On Linux desktops without one, Leaf shows a small one of its own and prints through CUPS |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
 | Shortcuts | Press `?` in the app for the full list |

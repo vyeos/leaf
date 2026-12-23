@@ -89,6 +89,12 @@ impl PdfViewer {
                         }
                     }))
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            this.show_page_menu(event.position, window, cx);
+                        }),
+                    )
                     .child(content),
             )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))

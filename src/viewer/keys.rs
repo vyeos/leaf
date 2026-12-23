@@ -175,7 +175,8 @@ pub fn keys(label: &str) -> String {
         // Cmd Tab is the system's app switcher.
         .replace("Ctrl Tab / Ctrl Shift Tab", "Cmd Shift ] / Cmd Shift [")
         .replace("Ctrl wheel", "Cmd scroll")
-        .replace("Alt Left / Alt Right", "Cmd [ / Cmd ]")
+        .replace("Alt Left", "Cmd [")
+        .replace("Alt Right", "Cmd ]")
         .replace("Home / End", "Cmd Up / Cmd Down")
         .replace("Ctrl ", "Cmd ")
         .replace("Enter", "Return")

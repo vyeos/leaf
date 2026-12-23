@@ -3,6 +3,7 @@
 //! The behaviour is split by concern, each file adding methods to [`PdfViewer`]:
 //!
 //! - [`chrome`]: the controls fading in full screen
+//! - [`context_menu`]: the menu a right click opens
 //! - [`document`]: opening, closing, passwords, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
@@ -20,6 +21,7 @@
 //! - [`tabs`]: several documents per window, and moving them between windows
 
 pub mod chrome;
+mod context_menu;
 pub mod document;
 mod history;
 pub mod images;
