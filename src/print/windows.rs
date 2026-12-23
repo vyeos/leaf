@@ -330,6 +330,8 @@ mod tests {
         // SAFETY: strings that outlive the call.
         let dc = unsafe { CreateDCW(PCWSTR::null(), PCWSTR(printer.as_ptr()), None, None) };
         if dc.is_invalid() {
+            // CI must not pass without it.
+            assert!(std::env::var_os("CI").is_none(), "no \"{printer}\"");
             println!("No \"{printer}\" here: only the drawing was tested.");
             return;
         }

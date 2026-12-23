@@ -54,7 +54,7 @@ windows = { version = "0.62", default-features = false, features = [
 # Prints through the desktop's print portal (src/print/linux.rs), with the
 # version GPUI uses.
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "print", "raw_handle"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "raw_handle"] }
 
 [profile.release]
 opt-level = 3
