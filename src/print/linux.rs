@@ -8,12 +8,16 @@
 use super::NO_PRINTER;
 use ashpd::{
     WindowIdentifier,
-    desktop::{
-        ResponseError,
-        print::{PageSetup, PreparePrintOptions, PrintOptions, PrintPages, PrintProxy, Settings},
+    zbus::{
+        self, Connection, Proxy,
+        export::{futures_core::Stream, serde::Serialize},
+        zvariant::{DynamicType, Fd, OwnedValue, Value},
     },
 };
-use std::{fs::File, io::ErrorKind, path::Path, process::Command};
+use std::{
+    collections::HashMap, fs::File, future::poll_fn, io::ErrorKind, path::Path, pin::pin, process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 /// How the portal's dialog ended.
 pub enum Asked {
@@ -25,33 +29,70 @@ pub enum Asked {
 
 /// The portal's word that a file may be printed, as was chosen.
 pub struct Ticket {
-    portal: PrintProxy,
+    bus: Connection,
     token: u32,
     /// The pages chosen, from 0; `None` for all.
     pub pages: Option<Vec<usize>>,
 }
 
+type Options = HashMap<&'static str, Value<'static>>;
+type Answers = HashMap<String, OwnedValue>;
+
+/// What a request to the portal ends with when all went well.
+const DONE: u32 = 0;
+
 /// Shows the portal's dialog over `parent`. `current`: the page on screen, of
 /// `count`.
 pub async fn ask(parent: Option<&WindowIdentifier>, title: &str, current: usize, count: usize) -> Asked {
-    let Ok(portal) = PrintProxy::new().await else { return Asked::NoPortal };
-    let options = PreparePrintOptions::default().set_modal(true).set_has_current_page(true);
-    let asked = portal.prepare_print(parent, title, Settings::default(), PageSetup::default(), options).await;
-    match asked.and_then(|request| request.response()) {
-        Ok(chosen) => {
-            let pages = chosen_pages(&chosen.settings, current, count);
-            Asked::Print(Ticket { portal, token: chosen.token, pages })
+    let Ok(bus) = Connection::session().await else { return Asked::NoPortal };
+    let options = Options::from([("modal", true.into()), ("has_current_page", true.into())]);
+    let parent = parent.map(ToString::to_string).unwrap_or_default();
+    let asked = request(&bus, "PreparePrint", options, |options| {
+        (parent, title, Options::new(), Options::new(), options)
+    });
+    let Ok((ended, answers)) = asked.await else { return Asked::NoPortal };
+    match (ended, answers.get("token").and_then(|token| u32::try_from(token).ok())) {
+        (DONE, Some(token)) => {
+            let settings = answers.get("settings").and_then(|s| s.try_clone().ok()?.try_into().ok()).unwrap_or_default();
+            Asked::Print(Ticket { bus, token, pages: chosen_pages(&settings, current, count) })
         }
-        Err(ashpd::Error::Response(ResponseError::Cancelled)) => Asked::Cancelled,
-        Err(_) => Asked::NoPortal,
+        // GNOME's says "other" rather than "cancelled" when Esc closes it.
+        _ => Asked::Cancelled,
     }
 }
 
-fn chosen_pages(settings: &Settings, current: usize, count: usize) -> Option<Vec<usize>> {
-    match settings.print_pages {
-        Some(PrintPages::Current) => Some(vec![current]),
+/// Calls one of the print portal's two methods, and waits for how it ended.
+///
+/// `ashpd` has both, but can't read the settings GNOME's portal answers with.
+async fn request<B: Serialize + DynamicType>(
+    bus: &Connection,
+    method: &str,
+    mut options: Options,
+    body: impl FnOnce(Options) -> B,
+) -> zbus::Result<(u32, Answers)> {
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    // The answer is a signal from an object whose name is known beforehand, so
+    // as not to miss it.
+    let token = format!("leaf{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let me = bus.unique_name().map_or("", |name| name.as_str()).trim_start_matches(':').replace('.', "_");
+    let path = format!("/org/freedesktop/portal/desktop/request/{me}/{token}");
+    let request = Proxy::new(bus, PORTAL, path, "org.freedesktop.portal.Request").await?;
+    let mut answers = pin!(request.receive_signal("Response").await?);
+
+    options.insert("handle_token", token.into());
+    let print = Some("org.freedesktop.portal.Print");
+    bus.call_method(Some(PORTAL), "/org/freedesktop/portal/desktop", print, method, &body(options)).await?;
+    let answer = poll_fn(|cx| answers.as_mut().poll_next(cx)).await;
+    answer.ok_or(zbus::Error::InvalidReply)?.body().deserialize()
+}
+
+fn chosen_pages(settings: &Answers, current: usize, count: usize) -> Option<Vec<usize>> {
+    let setting = |name: &str| settings.get(name).and_then(|value| <&str>::try_from(value).ok());
+    match setting("print-pages") {
+        Some("current") => Some(vec![current]),
         // Counted from 0 here, unlike anywhere people see them.
-        Some(PrintPages::Ranges) => page_ranges(settings.page_ranges.as_deref()?, 0, count).filter(|p| !p.is_empty()),
+        Some("ranges") => page_ranges(setting("page-ranges")?, 0, count).filter(|pages| !pages.is_empty()),
         _ => None,
     }
 }
@@ -59,14 +100,14 @@ fn chosen_pages(settings: &Settings, current: usize, count: usize) -> Option<Vec
 impl Ticket {
     /// Hands over the PDF.
     pub async fn print(self, parent: Option<&WindowIdentifier>, title: &str, pdf: &File) -> Result<(), String> {
-        let options = PrintOptions::default().set_token(self.token);
-        let sent = self.portal.print(parent, title, pdf, options).await;
-        match sent.and_then(|request| request.response()) {
-            Ok(()) => Ok(()),
+        let parent = parent.map(ToString::to_string).unwrap_or_default();
+        let options = Options::from([("token", self.token.into())]);
+        match request(&self.bus, "Print", options, |options| (parent, title, Fd::from(pdf), options)).await {
+            Ok((DONE, _)) => Ok(()),
             // KDE's portal takes the exit code of `lpr` for its answer, and
             // that is 0, "failed", when all went well.
-            Err(ashpd::Error::Response(ResponseError::Other)) if on_kde() => Ok(()),
-            Err(ashpd::Error::Response(_)) => Err("The printer didn't take the document.".into()),
+            Ok(_) if on_kde() => Ok(()),
+            Ok(_) => Err("The printer didn't take the document.".into()),
             Err(err) => Err(format!("The document could not be sent to the printer: {err}")),
         }
     }
@@ -166,11 +207,15 @@ mod tests {
 
     #[test]
     fn pages_as_the_portal_says_them() {
-        let settings = |pages, ranges: &str| Settings::default().set_print_pages(pages).set_page_ranges(ranges);
-        assert_eq!(chosen_pages(&Settings::default(), 4, 9), None);
-        assert_eq!(chosen_pages(&settings(PrintPages::All, "0-1"), 4, 9), None);
-        assert_eq!(chosen_pages(&settings(PrintPages::Current, ""), 4, 9), Some(vec![4]));
-        assert_eq!(chosen_pages(&settings(PrintPages::Ranges, "0-2,4,8"), 4, 9), Some(vec![0, 1, 2, 4, 8]));
+        let settings = |pages: &str, ranges: &str| {
+            let settings = [("print-pages", pages), ("page-ranges", ranges), ("n-copies", "2")];
+            let owned = |text: &str| Value::from(text).try_to_owned().unwrap();
+            settings.into_iter().map(|(name, value)| (name.to_string(), owned(value))).collect::<Answers>()
+        };
+        assert_eq!(chosen_pages(&Answers::new(), 4, 9), None);
+        assert_eq!(chosen_pages(&settings("all", "0-1"), 4, 9), None);
+        assert_eq!(chosen_pages(&settings("current", ""), 4, 9), Some(vec![4]));
+        assert_eq!(chosen_pages(&settings("ranges", "0-2,4,8"), 4, 9), Some(vec![0, 1, 2, 4, 8]));
     }
 
     #[test]
