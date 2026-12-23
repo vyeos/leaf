@@ -9,6 +9,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 const MAX_RECENT: usize = 10;
@@ -123,6 +124,9 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // Quitting saves while a save from a moment ago may still be writing.
+        static SAVING: Mutex<()> = Mutex::new(());
+        let _one_at_a_time = SAVING.lock();
         let Some(path) = Self::file_path() else {
             return;
         };

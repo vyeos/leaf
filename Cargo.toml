@@ -17,6 +17,8 @@ pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfi
 # Gives the file dialogs a parent window; see `DialogParent` in src/viewer/document.rs.
 raw-window-handle = "0.6"
 rfd = "0.15"
+# Save a copy never writes over the open file (src/viewer/save_copy.rs).
+same-file = "1"
 # Checks downloaded updates against the release's SHA256SUMS (src/family/update.rs).
 sha2 = "0.10"
 unicode-segmentation = "1"

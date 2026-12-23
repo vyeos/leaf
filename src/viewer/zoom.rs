@@ -147,7 +147,7 @@ impl PdfViewer {
         let old_layout = self.layout();
         let (px_, py_) = (sx + ax, sy + ay);
         let reference = old_layout
-            .page_at(py_)
+            .page_at(py_, self.current_page)
             .and_then(|i| old_layout.slot(i).copied());
 
         self.zoom = new_zoom;

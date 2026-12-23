@@ -35,7 +35,7 @@ impl PdfViewer {
         let (_, scroll_y) = self.scroll_position();
         let (_, vh) = self.viewport_size();
         let layout = self.layout();
-        let Some(page) = layout.page_at(scroll_y + vh * 0.3) else {
+        let Some(page) = layout.page_at(scroll_y + vh * 0.3, self.current_page) else {
             return;
         };
         if page != self.current_page {
@@ -118,7 +118,7 @@ impl PdfViewer {
     }
 
     /// Scrolls the thumbnail list just enough to show `page_index`.
-    pub(crate) fn reveal_thumbnail(&self, page_index: usize) {
+    pub(crate) fn reveal_thumbnail(&mut self, page_index: usize) {
         let Some(doc) = &self.doc else {
             return;
         };
@@ -130,6 +130,8 @@ impl PdfViewer {
         let scroll: f32 = (-self.thumb_scroll_handle.offset().y).max(Pixels::ZERO).into();
         let vh: f32 = self.thumb_scroll_handle.bounds().size.height.into();
         if vh <= 0.0 {
+            // The list hasn't been drawn yet: see `prepare_frame`.
+            self.thumb_to_reveal = Some(page_index);
             return;
         }
         let margin = THUMB_GAP * 4.0;
@@ -159,6 +161,7 @@ impl PdfViewer {
 
     pub(crate) fn set_sidebar_tab(&mut self, tab: SidebarTab, cx: &mut Context<Self>) {
         self.sidebar_tab = tab;
+        self.reveal_thumbnail(self.current_page);
         cx.notify();
     }
 

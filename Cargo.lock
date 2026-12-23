@@ -1787,7 +1787,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -2836,6 +2836,7 @@ dependencies = [
  "raw-window-handle",
  "resvg",
  "rfd",
+ "same-file",
  "sha2 0.10.9",
  "unicode-segmentation",
 ]

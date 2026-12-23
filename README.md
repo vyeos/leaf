@@ -25,7 +25,7 @@ Runs on Windows, macOS and Linux.
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. First/last page
-is Cmd Up / Cmd Down, and Cmd Q quits. Full screen, zoom, shortcuts and
+is Cmd Up / Cmd Down, back and forward are Cmd [ and Cmd ], and Cmd Q quits. Full screen, zoom, shortcuts and
 Settings use the same keys in Still, Reel and Leaf.
 
 | Find, outline and dark pages | Welcome page |

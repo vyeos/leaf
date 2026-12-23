@@ -3,7 +3,7 @@
 //! The behaviour is split by concern, each file adding methods to [`PdfViewer`]:
 //!
 //! - [`chrome`]: the controls fading in full screen
-//! - [`document`]: opening, closing, passwords, save-a-copy, reading tone
+//! - [`document`]: opening, closing, passwords, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
 //! - [`zoom`]: zoom levels, fit width / fit page, anchored zoom
@@ -13,6 +13,7 @@
 //! - [`selection`]: text selection and copying
 //! - [`keys`]: shortcuts and the page-number box
 //! - [`persistence`]: saving state between runs
+//! - [`save_copy`]: saving a copy of the file
 //! - [`tabs`]: several documents per window, and moving them between windows
 
 pub mod chrome;
@@ -21,8 +22,9 @@ pub mod images;
 pub mod keys;
 pub mod layout;
 mod navigation;
-mod persistence;
+pub mod persistence;
 pub mod rendering;
+mod save_copy;
 mod search;
 mod selection;
 pub mod tabs;
@@ -191,6 +193,8 @@ pub struct PdfViewer {
     pub(crate) sidebar_open: bool,
     pub(crate) sidebar_width: f32,
     pub(crate) sidebar_tab: SidebarTab,
+    /// A page whose thumbnail to scroll to once the list has been drawn.
+    pub(crate) thumb_to_reveal: Option<usize>,
     pub(crate) resizing_sidebar: bool,
 
     // Drawing pages (see `rendering`)
@@ -333,6 +337,7 @@ impl PdfViewer {
             sidebar_open: settings.sidebar_open,
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,
+            thumb_to_reveal: None,
             resizing_sidebar: false,
             engine,
             signal,

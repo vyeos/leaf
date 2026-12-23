@@ -24,7 +24,8 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
   Reel; the scroll bars, which only Leaf needs, in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
-  for finding PDFium and its raw functions, `rfd` for the native open and save dialogs (with
+  for finding PDFium and its raw functions, `same-file` so that Save a copy never
+  writes over the open file, `rfd` for the native open and save dialogs (with
   `raw-window-handle` to parent them to the window, and to tell Windows whether
   its frame is dark or light), and
   `unicode-segmentation` for the text input's cursor movement.
@@ -62,7 +63,7 @@ src/
     zoom.rs         zoom modes and steps, zooming at the pointer
     search.rs       the find bar's behaviour
     selection.rs    text selection and copying
-    persistence.rs  saving remembered state, debounced
+    persistence.rs  saving remembered state, debounced, and at the end
     tabs.rs         tabs: switching (parking the others' state), closing, reordering, moving between windows
   ui/             drawing, one file per window region
     mod.rs          `impl Render`, per-frame bookkeeping
@@ -187,7 +188,7 @@ The house rules, as Leaf keeps them:
    of up to 512 px together in textures it only frees whole; larger ones each
    have their own, freed at once.
 10. **Coalesce wake-ups**: the engine's one-shot signal, and settings writes
-    debounced by 700 ms.
+    debounced by 700 ms (and written at once when a window closes or Leaf quits).
 11. **Bound memory, and write the bound down:**
     - Tiles: `TILE_BYTES` (96 MB), or what is on screen if that is more. Looking
       ahead, 1.5 views the way the reader goes and 0.5 back, stays within it.
@@ -300,7 +301,8 @@ start its own update checks.
   folder, with no extra dependencies. It is loaded once in `main.rs` into a
   GPUI global that every window reads and writes, so two windows never save
   over each other's recent files.
-- **File dialogs** (Open and Save a copy, in `viewer/document.rs`) use
+- **File dialogs** (Open in `viewer/document.rs`, Save a copy in
+  `viewer/save_copy.rs`) use
   `rfd::AsyncFileDialog` awaited in `cx.spawn_in`, never the blocking
   `rfd::FileDialog`: a blocking dialog spins a nested message loop that
   re-enters the window while the view is mid-update, which aborted the app.

@@ -7,9 +7,9 @@
 //! thumbnails near its page, and the last two what they had on screen as well,
 //! so tabs in the background cost little memory.
 //!
-//! A window always has at least one tab. Only a lone tab can be empty (the
-//! welcome page): opening a file there fills it, and closing the last document
-//! leaves it.
+//! A window always has at least one tab. A tab can be empty (the welcome page,
+//! with the recent files): opening a file there fills it, and closing the last
+//! document leaves one.
 //!
 //! Moving a tab to another window reopens its file there (page and zoom come
 //! back from the shared settings) and closes it here. A window whose last tab
@@ -120,6 +120,7 @@ impl PdfViewer {
         std::mem::swap(&mut self.thumb_scroll_handle, &mut state.thumb_scroll_handle);
         std::mem::swap(&mut self.outline_scroll_handle, &mut state.outline_scroll_handle);
         std::mem::swap(&mut self.cache, &mut state.cache);
+        self.thumb_to_reveal = None;
         // Not the tone: that is the window's. `state.tone` only records what
         // the parked images were rendered in.
     }
@@ -256,7 +257,7 @@ impl PdfViewer {
     }
 
     pub(crate) fn close_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.has_document() {
+        if self.has_document() || self.tabs.len() > 1 {
             self.close_tab(self.active_tab, window, cx);
         }
     }

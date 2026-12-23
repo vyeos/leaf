@@ -87,6 +87,7 @@ fn main() {
         family::bind_keys(cx);
         viewer::keys::bind_keys(cx);
         platform::init(cx);
+        viewer::persistence::save_when_closing(cx);
         cx.set_global(WindowsToCome(0));
         cx.on_window_closed(|cx, _| quit_without_windows(cx)).detach();
 
