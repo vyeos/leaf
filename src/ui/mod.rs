@@ -16,6 +16,7 @@
 mod bars;
 mod document_view;
 mod find_bar;
+pub(crate) mod list_stop;
 mod overlays;
 #[cfg(target_os = "linux")]
 pub mod print_dialog;

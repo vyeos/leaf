@@ -4,6 +4,7 @@
 use gpui::{prelude::*, *};
 
 use super::document_view::paint_layers;
+use super::list_stop::step;
 use super::scrollbar::{ScrollTarget, scrollbar};
 use super::text::{Face, cut_to_width};
 use crate::family::focus::control;
@@ -76,15 +77,32 @@ impl PdfViewer {
 
         let top_spacer = self.thumb_y_offset(first);
         let bottom_spacer = self.thumb_y_offset(n) - self.thumb_y_offset(last + 1);
+        // Always one that is drawn, or the keys would have nowhere to be.
+        let stop = self.thumb_stop.at.unwrap_or(self.current_page).clamp(first, last);
 
         let cards = (first..=last).map(|i| {
             let img_h = self.thumb_image_height(doc, i);
             let is_current = i == self.current_page;
             let matches = if self.search_open { self.search.count_on(i) } else { 0 };
             let image = self.cache.thumbs.get(&i).map(|(_, image)| (image.clone(), Place::Scaled(Fraction::PAGE)));
+            let card = div().id(("thumb", i));
+            let card = if i == stop {
+                // The accent is the current page's: the ring is told from it by the text's color.
+                control(card, |s| s.border_color(theme::text()).bg(theme::active()))
+                    .track_focus(&self.thumb_stop.focus)
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                        if let Some(page) = step(&event.keystroke, i, n, false) {
+                            cx.stop_propagation();
+                            this.thumb_stop.at = Some(page);
+                            this.reveal_thumbnail(page);
+                            cx.notify();
+                        }
+                    }))
+            } else {
+                card
+            };
 
-            div()
-                .id(("thumb", i))
+            card
                 .w_full()
                 .h(px(img_h + THUMB_PAD * 2.0))
                 .mb(px(THUMB_GAP))

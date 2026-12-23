@@ -160,6 +160,8 @@ behind it and plain text.
 - The ring is 2 px of the accent (of the text on an accent button), inside the
   control, so nothing moves. It shows only after Tab: a click presses a button
   but leaves the keys with the content.
+- The thumbnails and the tabs are one stop each for Tab, however many there are:
+  the arrows, Home and End go through them (`src/ui/list_stop.rs`).
 - A right click opens a menu of what can be done there, the shortcut beside
   each row. What can't be done now is dimmed, not left out.
 

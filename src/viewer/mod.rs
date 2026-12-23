@@ -43,7 +43,7 @@ use crate::{
     pdf::{DocRef, LinkTarget, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
     settings::Settings,
     theme::size,
-    ui::{input::TextInput, scrollbar::ScrollDrag},
+    ui::{input::TextInput, list_stop::ListStop, scrollbar::ScrollDrag},
 };
 use gpui::*;
 use std::{
@@ -169,6 +169,9 @@ impl OpenDocument {
 
 pub struct PdfViewer {
     pub(crate) focus_handle: FocusHandle,
+    /// The thumbnails and the tabs, as Tab and the arrows go through them.
+    pub(crate) thumb_stop: ListStop,
+    pub(crate) tab_stop: ListStop,
     pub(crate) scroll_handle: ScrollHandle,
     pub(crate) thumb_scroll_handle: ScrollHandle,
     pub(crate) outline_scroll_handle: ScrollHandle,
@@ -310,7 +313,19 @@ impl PdfViewer {
             cx.observe(&family, |_, _, cx| cx.notify()),
         ];
 
+        let (thumb_stop, tab_stop) = (ListStop::new(cx), ListStop::new(cx));
         let subscriptions = vec![
+            // The ring starts on the page and the tab that are open, brought into view.
+            cx.on_focus(&thumb_stop.focus, window, |this, _, cx| {
+                this.reveal_thumbnail(this.current_page);
+                cx.notify();
+            }),
+            cx.on_blur(&thumb_stop.focus, window, |this, _, _| this.thumb_stop.at = None),
+            cx.on_focus(&tab_stop.focus, window, |this, _, cx| {
+                this.tabs_scroll.scroll_to_item(this.active_tab);
+                cx.notify();
+            }),
+            cx.on_blur(&tab_stop.focus, window, |this, _, _| this.tab_stop.at = None),
             cx.subscribe_in(&page_input, window, Self::on_page_input_event),
             cx.subscribe_in(&search_input, window, Self::on_search_input_event),
             cx.subscribe_in(&password_input, window, Self::on_password_input_event),
@@ -332,6 +347,8 @@ impl PdfViewer {
 
         let mut viewer = Self {
             focus_handle,
+            thumb_stop,
+            tab_stop,
             scroll_handle: ScrollHandle::new(),
             thumb_scroll_handle: ScrollHandle::new(),
             outline_scroll_handle: ScrollHandle::new(),
