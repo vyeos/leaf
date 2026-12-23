@@ -23,17 +23,38 @@ same-file = "1"
 sha2 = "0.10"
 unicode-segmentation = "1"
 
+# Needs the main thread, which Rust's own test runner keeps to itself.
+[[test]]
+name = "print_macos"
+harness = false
+
 [build-dependencies]
 # Rasterise the logo SVGs into the Windows app icon (see build.rs).
 resvg = "0.49"
 ico = "0.6"
 embed-resource = "3"
 
-# Sets the Dock icon when Leaf runs as a plain binary (see src/platform.rs).
+# Sets the Dock icon when Leaf runs as a plain binary (see src/platform.rs),
+# and prints (src/print/macos.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "NSApplication", "NSImage", "NSPrintInfo", "NSPrintOperation", "NSPrintPanel", "NSResponder", "NSView", "NSWindow",
+] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument", "objc2-app-kit"] }
+
+# Prints (src/print/windows.rs), with the version GPUI uses.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = [
+    "std", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+] }
+
+# Prints through the desktop's print portal (src/print/linux.rs), with the
+# version GPUI uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "print", "raw_handle"] }
 
 [profile.release]
 opt-level = 3

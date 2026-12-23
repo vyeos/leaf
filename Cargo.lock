@@ -257,6 +257,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "getrandom 0.4.3",
+ "raw-window-handle",
  "serde",
  "serde_repr",
  "wayland-backend",
@@ -2823,6 +2824,7 @@ name = "leaf"
 version = "2.1.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.13.13",
  "embed-resource",
  "flume 0.11.1",
  "gpui",
@@ -2832,6 +2834,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "objc2-pdf-kit",
  "pdfium-render",
  "raw-window-handle",
  "resvg",
@@ -2839,6 +2842,7 @@ dependencies = [
  "same-file",
  "sha2 0.10.9",
  "unicode-segmentation",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3539,6 +3543,17 @@ dependencies = [
  "dispatch2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-pdf-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c14ed801ae810c6ba487cedd7616bb48f9a8e37940042f57e862538e2c7db117"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
 ]
 

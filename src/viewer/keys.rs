@@ -30,6 +30,7 @@ actions!(
         NextTab,
         PrevTab,
         Find,
+        Print,
         CopySelection,
         ZoomIn,
         ZoomOut,
@@ -68,6 +69,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-pagedown", NextTab, viewer),
         KeyBinding::new("ctrl-pageup", PrevTab, viewer),
         KeyBinding::new(secondary!("f"), Find, viewer),
+        KeyBinding::new(secondary!("p"), Print, viewer),
         KeyBinding::new(secondary!("c"), CopySelection, viewer),
         KeyBinding::new(secondary!("="), ZoomIn, viewer),
         KeyBinding::new(secondary!("-"), ZoomOut, viewer),
@@ -117,6 +119,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Document",
         &[
             ("Ctrl O", "Open a PDF"),
+            ("Ctrl P", "Print"),
             ("Ctrl F", "Find in document"),
             ("Enter / Shift Enter", "Next / previous result"),
             ("Ctrl C", "Copy selected text"),
@@ -215,6 +218,7 @@ impl PdfViewer {
                     this.open_find(window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &Print, window, cx| this.print(window, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
                 if this.has_selection() {
                     this.copy_selection(window, cx);

@@ -12,6 +12,8 @@ impl PdfViewer {
     pub(crate) fn render_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = match self.overlay.as_ref()? {
             Overlay::Settings => return Some(self.family.clone().into_any_element()),
+            #[cfg(target_os = "linux")]
+            Overlay::Print => self.render_print_dialog(window, cx)?,
             Overlay::Properties(rows) => self.render_properties(rows, cx),
             Overlay::Password { path, error } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -39,18 +41,7 @@ impl PdfViewer {
                     .child(format!("{name} is protected. Enter its password to open it.")),
             )
             .child(text_field(&self.password_input, window, cx).mt(px(4.)))
-            .when_some(error, |d, error| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(fs(12.5))
-                        .text_color(theme::danger())
-                        .child(icon("alert", 14., theme::danger()))
-                        .child(error),
-                )
-            })
+            .children(error.map(error_line))
             .child(
                 buttons()
                     .child(
@@ -95,7 +86,19 @@ impl PdfViewer {
     }
 }
 
+/// What is wrong with what was typed.
+pub(super) fn error_line(error: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(fs(12.5))
+        .text_color(theme::danger())
+        .child(icon("alert", 14., theme::danger()))
+        .child(error)
+}
+
 /// A dialog's buttons, at its right.
-fn buttons() -> Div {
+pub(super) fn buttons() -> Div {
     div().flex_none().mt(px(8.)).flex().justify_end().gap(px(8.))
 }

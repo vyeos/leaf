@@ -12,6 +12,8 @@
 //! - [`search`]: finding text in what was read from the pages
 //! - [`wake`]: how the engine tells a window that something is ready
 
+#[cfg(any(target_os = "linux", test))]
+mod copy_pages;
 mod document;
 mod engine;
 #[cfg(test)]
@@ -21,11 +23,16 @@ mod links;
 mod render;
 mod schedule;
 mod search;
+#[cfg(any(windows, test))]
+mod strips;
 mod text;
 mod tiles;
 mod wake;
 
 pub use document::{OpenError, PageSize};
+pub use engine::Opened;
+#[cfg(all(windows, test))]
+pub use {fixtures::TestPdf, strips::stride};
 pub use engine::{DocRef, OpenResult, Reply, WindowEngine, engine};
 pub use links::{LinkTarget, PageLink};
 #[cfg(windows)]

@@ -86,7 +86,8 @@ impl<T> Reply<T> {
         self.0.into_recv_async().await.ok()
     }
 
-    #[cfg(test)]
+    /// Waits here, which the UI thread must not.
+    #[cfg(any(windows, test))]
     pub fn wait(self) -> Option<T> {
         self.0.recv().ok()
     }

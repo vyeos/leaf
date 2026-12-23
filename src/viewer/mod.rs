@@ -14,6 +14,7 @@
 //! - [`search`]: the find bar
 //! - [`selection`]: text selection and copying
 //! - [`keys`]: shortcuts and the page-number box
+//! - [`printing`]: printing
 //! - [`persistence`]: saving state between runs
 //! - [`save_copy`]: saving a copy of the file
 //! - [`tabs`]: several documents per window, and moving them between windows
@@ -27,6 +28,7 @@ pub mod layout;
 mod links;
 mod navigation;
 pub mod persistence;
+mod printing;
 pub mod rendering;
 mod save_copy;
 mod search;
@@ -125,6 +127,9 @@ pub enum Overlay {
     /// shortcuts included.
     Settings,
     Properties(Vec<(&'static str, String)>),
+    /// Leaf's own print dialog: see [`crate::ui::print_dialog`].
+    #[cfg(target_os = "linux")]
+    Print,
     Password {
         path: PathBuf,
         error: Option<String>,
@@ -257,6 +262,11 @@ pub struct PdfViewer {
     pub(crate) family: Entity<FamilySettings>,
     _family_events: [Subscription; 2],
 
+    /// From choosing Print until the pages are handed over.
+    pub(crate) printing: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) print_dialog: Option<crate::ui::print_dialog::PrintDialog>,
+
     // Menus, scrollbars, the on-screen message
     pub(crate) open_menu: Option<MenuKind>,
     pub(crate) scroll_drag: Option<ScrollDrag>,
@@ -385,6 +395,9 @@ impl PdfViewer {
             password_input,
             family,
             _family_events: family_events,
+            printing: false,
+            #[cfg(target_os = "linux")]
+            print_dialog: None,
             open_menu: None,
             scroll_drag: None,
             osd: None,

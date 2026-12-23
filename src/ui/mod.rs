@@ -17,6 +17,8 @@ mod bars;
 mod document_view;
 mod find_bar;
 mod overlays;
+#[cfg(target_os = "linux")]
+pub mod print_dialog;
 pub mod scrollbar;
 mod sidebar;
 mod stage;
@@ -219,6 +221,11 @@ impl PdfViewer {
     /// and the current page.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scale_factor = window.scale_factor();
+        #[cfg(target_os = "linux")]
+        if self.overlay != Some(crate::viewer::Overlay::Print) {
+            // Closed, whichever way: what waits for its answer sees it go.
+            self.print_dialog = None;
+        }
         let was_fullscreen = self.frame.fullscreen;
         self.update_frame(window);
         if self.frame.fullscreen != was_fullscreen {

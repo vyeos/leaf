@@ -265,6 +265,7 @@ impl PdfViewer {
                     .child(action("m-copy", "Copy selection", has_selection, Some(&copy_keys), Self::copy_selection, cx))
                     .child(action("m-copy-page", "Copy page text", true, None, Self::copy_page_text, cx))
                     .child(menu_separator())
+                    .child(action("m-print", "Print…", true, Some(&keys("Ctrl P")), Self::print, cx))
                     .child(action("m-save", "Save a copy…", true, None, Self::save_copy, cx))
                     .child(action("m-props", "Document properties", true, None, |v, _, cx| v.show_properties(cx), cx));
                 d.child(above(panel))

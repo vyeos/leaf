@@ -97,13 +97,19 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
   text.
 - Light, dark and sepia pages; continuous, single and two-page views; every
   zoom mode, Ctrl + wheel, and the menus.
+- Links: one to another page and one to the web, the pointer and the note in
+  the corner over each; back and forward after a link, the outline, a find
+  result and the page box.
+- Print: all pages, a range, two copies, and Cancel; a landscape page; a
+  document that doesn't allow printing. On Linux, on GNOME or KDE and on a
+  desktop without a print portal.
 - A password-protected PDF (wrong password, then the right one) and a
   damaged file.
 - The keyboard: `?`, the arrows, Space, Home / End, Ctrl G, Ctrl = / Ctrl -,
   Ctrl 0 / 1 / 2, F / F11, Esc (also leaving full screen), and typing
   in the find and page boxes.
 - Tabs: open several files (opening one already open switches to it),
-  Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,
+  Ctrl T, Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,
   onto another Leaf window and out of the window; Ctrl N; `leaf a.pdf b.pdf`.
 - The title bar: drag, double-click to maximize, the caption buttons (and on
   Windows, Snap layouts on hover over maximize); full screen.

@@ -28,7 +28,9 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
   writes over the open file, `rfd` for the native open and save dialogs (with
   `raw-window-handle` to parent them to the window, and to tell Windows whether
   its frame is dark or light), and
-  `unicode-segmentation` for the text input's cursor movement.
+  `unicode-segmentation` for the text input's cursor movement. Printing uses
+  `windows`, `objc2-pdf-kit` or `ashpd`, each on its own system: bindings only,
+  nothing to install for a build.
 - **PDFium sits behind one module** (`src/pdf/`) with a small API: open a
   document, say what a window wants to show (a `Plan`), ask for something else
   (text, outline, properties). No raw PDFium handle leaves it.
@@ -47,15 +49,24 @@ src/
     document.rs     opening a file, page sizes, loaded pages, properties
     render.rs       part of a page to BGRA images, with the reading tones applied
     tiles.rs        how pages are cut into tiles
+    links.rs        links on a page, and which are safe to follow
+    copy_pages.rs   a PDF of some pages (what Linux prints)
+    strips.rs       pages in strips of pixels (what Windows prints)
     text.rs         characters and where they are, page text, the outline
     search.rs       the text read so far, and finding words in it
     wake.rs         the engine's wake-up signal
     fixtures.rs     small PDFs made for the tests
+  print/          printing, by each system's own way; knows neither PDFium nor the viewer
+    mod.rs          what to print and how it goes
+    paper.rs        where a page goes on the paper (Windows)
+    windows.rs, macos.rs, linux.rs
   viewer/         state and behaviour, each file adding methods to the view
     mod.rs          the state struct and its types
     chrome.rs       full screen: the controls fading, pointer moves and releases
     keys.rs         actions, key bindings, the shortcut list for Settings, the page field
-    document.rs     opening, passwords, errors, save a copy, properties
+    document.rs     opening, passwords, errors, properties
+    save_copy.rs    save a copy
+    printing.rs     from Print to the system's dialog and back
     rendering.rs    the plan for each frame: what to draw, what to keep
     images.rs       images that are only kept on the GPU
     layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
@@ -77,6 +88,7 @@ src/
     find_bar.rs     the find bar
     stage.rs        the empty and error states
     overlays.rs     dialogs: properties, password; Settings
+    print_dialog.rs Leaf's own print dialog, for Linux desktops without one
     scrollbar.rs    the scroll bars
     text.rs         measuring a line of text and cutting it short
   family/         shared with Still and Reel: the look, the widgets, Settings, updates
@@ -225,6 +237,39 @@ characters. Where they are on the page is worked out from the characters of the
 pages on screen, so `page_text` and `page_words` must keep one entry for each of
 PDFium's characters. Tests compare the results with PDFium's own search.
 
+## Links and history
+
+A page's links come with its characters (`Done::Chars`). They are the document's
+own link annotations, and web addresses PDFium finds in the text where there is
+no annotation. `web_address` in `pdf/links.rs` lets only `http`, `https` and
+`mailto` through; actions that start a program, open another file or run a
+script are not links to Leaf. The pointer's link is looked for when the pointer
+or the pages move, and followed when the button is let go where it was pressed.
+
+A jump is anything that skips pages: a link, the outline, a thumbnail, the page
+box, Home and End, a find result. `jumping` in `viewer/history.rs` remembers
+the place left, as a page and how far down it, so it holds at any zoom. New
+ways to jump go through it, or `go_to_page`. Going from one find result to the
+next is one jump.
+
+## Printing
+
+`viewer/printing.rs` opens the file a second time, checks that the document allows
+printing, and hands over to `print/`. The window can close meanwhile; Leaf stays
+until the pages are handed over.
+
+- **Windows:** `PrintDlgExW` and the drawing are on a thread of their own. The
+  engine draws a page in strips of 512 rows at up to 600 dpi, between drawing for
+  the screen (`ask_later`), and `StretchDIBits` puts them on the paper. Strips
+  without ink are skipped, and gray ones take a byte a pixel. PDFium can draw on
+  a printer itself, but the engine would then wait for the driver.
+- **macOS:** PDFKit's print operation on the file, as a sheet. It must start on
+  the main thread and outside of any update of the view, as AppKit calls back.
+- **Linux:** the print portal shows the desktop's dialog and takes a PDF. The
+  pages chosen are the app's to pick out: PDFium writes a PDF of just those, in
+  a file only the reader can read. Without the portal, `ui/print_dialog.rs` asks
+  the same and `lp` prints.
+
 ## What surrounds the pages
 
 `Frame` (`viewer/layout.rs`) is everything the page area depends on: the window,
@@ -253,6 +298,7 @@ or a scroll bar dragged across one must keep going.
 | Page images, thumbnails, characters | A `Plan` to the engine thread, made anew each frame |
 | Those results back | The one-shot `WakeSignal`, awaited in `cx.spawn_in`, then `WindowEngine::collect` |
 | Anything else from PDFium | `engine().ask(...)` or `ask_later`, and await the `Reply` |
+| Printing | A thread of its own (Windows), AppKit's (macOS) or the portal's process (Linux); how it goes comes back over a `flume` channel |
 | Searching text, copying files, writing settings | `cx.background_executor().spawn(...)` |
 | Timers and debouncing | `cx.background_executor().timer(...)` in a task stored on the view |
 | "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
@@ -346,10 +392,15 @@ thread ends the app rather than leaving it without pages.
 - **Unit tests for everything without a window:** what the engine does first,
   and drawing, text, search and opening through PDFium, with PDFs made by
   `pdf/fixtures.rs` (these need the library, see `LEAF_PDFIUM_DIR`),
-  the page layout, what the islands and the bar cover, how tabs shrink,
+  the page layout, back and forward, saving a copy, the pages typed for printing, what the islands and the bar cover, how tabs shrink,
   settings round trips, file URLs,
   the scroll bar geometry, the password mask's offsets, and the icon rules.
-- CI runs `cargo build --locked` and `cargo test --locked --bins` on Windows,
+- Printing is tested up to the printer: strips drawn into a bitmap and a
+  document through "Microsoft Print to PDF" where there is one (Windows), a
+  document printed to a file (macOS, `tests/print_macos.rs`, a program of its
+  own because AppKit prints on the main thread only), and the PDF of the
+  chosen pages (all).
+- CI runs `cargo build --locked` and `cargo test --locked` on Windows,
   Linux and macOS for every push and pull request, with PDFium downloaded
   for the tests (see [RELEASE.md](RELEASE.md)).
 - What the tests can't cover (selection, find, zooming, the sidebar, full

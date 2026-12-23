@@ -1,6 +1,7 @@
 //! Leaf: a calm, fast PDF reader.
 //!
 //! - [`pdf`]: the engine thread, the only one that uses PDFium (opening, drawing, text)
+//! - [`print`]: printing, by each system's own way
 //! - [`viewer`]: viewer state and behaviour
 //! - [`ui`]: drawing the window, plus the shared widgets
 //! - [`theme`]: the shared look, the tints over the pages, and sizes
@@ -19,6 +20,7 @@ mod family;
 mod instance;
 mod pdf;
 mod platform;
+mod print;
 mod settings;
 mod theme;
 mod ui;
