@@ -6,6 +6,7 @@ use gpui::{prelude::*, *};
 use super::document_view::paint_layers;
 use super::scrollbar::{ScrollTarget, scrollbar};
 use super::text::{Face, cut_to_width};
+use crate::family::focus::control;
 use crate::family::kit::{icon, mono, segment, segments};
 use crate::theme::{self, fs, r, size};
 use crate::viewer::{
@@ -187,8 +188,16 @@ impl PdfViewer {
             let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
             let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
             let title = cut_to_width(window, &item.title, &Face::ui(weight), width);
-            div()
-                .id(("outline", i))
+            let row = div().id(("outline", i));
+            let row = if page.is_some() {
+                control(row, move |s| {
+                    let (left, right) = (px(ROW_PAD + indent - 2.), px(ROW_PAD - 2.));
+                    s.border_2().border_color(theme::accent()).pl(left).pr(right)
+                })
+            } else {
+                row
+            };
+            row
                 .absolute()
                 .top(px(i as f32 * STEP))
                 .left_0()

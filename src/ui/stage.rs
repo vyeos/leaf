@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui::{prelude::*, *};
 
 use super::text::{Face, cut_to_width, text_width};
+use crate::family::focus::{control, ring};
 use crate::family::kit::{self, Kind, button, heading, hint, icon, mono, path_tip};
 use crate::family::panel::Page;
 use crate::settings::Settings;
@@ -130,8 +131,7 @@ fn recent_row(i: usize, path: PathBuf, width: f32, window: &Window, cx: &mut Con
         (name, String::new())
     };
 
-    div()
-        .id(("recent", i))
+    control(div().id(("recent", i)), ring(0., RECENT_PAD))
         .flex_none()
         .h(px(RECENT_H))
         .px(px(RECENT_PAD))
