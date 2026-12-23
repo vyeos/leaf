@@ -3,7 +3,10 @@
 //! All positions are [`NormRect`]s, fractions of the page size with the origin
 //! at the top-left, so the UI can scale them to any zoom.
 
-use super::document::{Document, PageHandle, utf16};
+use super::{
+    document::{Document, PageHandle, utf16},
+    links::PageLink,
+};
 use std::ffi::{c_double, c_int, c_void};
 
 /// A rectangle in page-relative units (0..1), origin top-left.
@@ -22,6 +25,10 @@ impl NormRect {
         let (left, right) = (clamp(ax.min(bx)), clamp(ax.max(bx)));
         let (top, bottom) = (clamp(ay.min(by)), clamp(ay.max(by)));
         Self { left, top, width: right - left, height: bottom - top }
+    }
+
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        (self.left..=self.left + self.width).contains(&x) && (self.top..=self.top + self.height).contains(&y)
     }
 
     pub fn center(&self) -> (f32, f32) {
@@ -77,26 +84,27 @@ impl Document {
     }
 
     /// Every character on a page and where it is, for selecting and
-    /// highlighting.
-    pub fn page_chars(&mut self, index: usize) -> anyhow::Result<Vec<PageChar>> {
+    /// highlighting, and the page's links.
+    pub fn page_words(&mut self, index: usize) -> anyhow::Result<(Vec<PageChar>, Vec<PageLink>)> {
         self.with_page(index, |doc, page| {
             doc.with_text(page, |text, count| {
-                let rect = |[left, top, right, bottom]: [f32; 4]| {
-                    NormRect::from_corners(doc.on_page(page, left, top), doc.on_page(page, right, bottom))
+                let char = |i| PageChar {
+                    ch: doc.char_at(text, i),
+                    rect: doc.char_box(text, i).map(|rect| doc.rect_on_page(page, rect)).unwrap_or_default(),
                 };
-                (0..count)
-                    .map(|i| PageChar {
-                        ch: doc.char_at(text, i),
-                        rect: doc.char_box(text, i).map(rect).unwrap_or_default(),
-                    })
-                    .collect()
+                ((0..count).map(char).collect(), doc.links_on(page, text))
             })
         })?
     }
 
+    /// A left, top, right and bottom of the page's content, as shown.
+    pub(super) fn rect_on_page(&self, page: PageHandle, [left, top, right, bottom]: [f32; 4]) -> NormRect {
+        NormRect::from_corners(self.on_page(page, left, top), self.on_page(page, right, bottom))
+    }
+
     /// Where a point of the page's content is on the page as it is shown, which
     /// may be turned or show only part of it.
-    fn on_page(&self, page: PageHandle, x: f32, y: f32) -> (f32, f32) {
+    pub(super) fn on_page(&self, page: PageHandle, x: f32, y: f32) -> (f32, f32) {
         // PDFium answers in whole pixels, so of a page drawn very large.
         const SIZE: c_int = 1 << 20;
         let (mut px, mut py) = (0, 0);

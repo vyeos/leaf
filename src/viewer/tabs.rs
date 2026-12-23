@@ -15,7 +15,7 @@
 //! back from the shared settings) and closes it here. A window whose last tab
 //! leaves closes.
 
-use super::{OpenDocument, Opening, PdfViewer, ZoomMode, images::GpuImage, rendering::PageCache};
+use super::{OpenDocument, Opening, PdfViewer, ZoomMode, history::History, images::GpuImage, rendering::PageCache};
 use crate::pdf::{PageTone, TileKey, engine};
 use gpui::*;
 use std::{
@@ -56,6 +56,7 @@ pub struct TabState {
     scroll_handle: ScrollHandle,
     thumb_scroll_handle: ScrollHandle,
     outline_scroll_handle: ScrollHandle,
+    history: History,
     pub(super) cache: PageCache,
     /// The tone the cached images were drawn in.
     tone: PageTone,
@@ -74,6 +75,7 @@ impl TabState {
             scroll_handle: ScrollHandle::new(),
             thumb_scroll_handle: ScrollHandle::new(),
             outline_scroll_handle: ScrollHandle::new(),
+            history: History::default(),
             cache: PageCache::default(),
             tone,
             parked: 0,
@@ -88,8 +90,9 @@ impl TabState {
         let tiles = self.cache.tiles.extract_if(|key, _| !on_screen.contains(key)).map(|(_, t)| t);
         let thumbs = self.cache.thumbs.extract_if(|p, _| p.abs_diff(page) > PARKED_THUMBS).map(|(_, (_, t))| t);
         let gone = tiles.chain(thumbs).collect();
-        // Characters come back on the first click or drag.
+        // Characters and links are soon read again.
         self.cache.chars = Default::default();
+        self.cache.links = Default::default();
         gone
     }
 }
@@ -119,6 +122,7 @@ impl PdfViewer {
         std::mem::swap(&mut self.scroll_handle, &mut state.scroll_handle);
         std::mem::swap(&mut self.thumb_scroll_handle, &mut state.thumb_scroll_handle);
         std::mem::swap(&mut self.outline_scroll_handle, &mut state.outline_scroll_handle);
+        std::mem::swap(&mut self.history, &mut state.history);
         std::mem::swap(&mut self.cache, &mut state.cache);
         self.thumb_to_reveal = None;
         // Not the tone: that is the window's. `state.tone` only records what
@@ -216,6 +220,35 @@ impl PdfViewer {
         self.park_active_tab(cx);
         self.active_tab = index;
         self.unpark_active_tab(window, cx);
+    }
+
+    /// An empty tab, to open one of the recent files or another. There is no use
+    /// for two: if there is one already, that one.
+    pub(crate) fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_document() {
+            self.open_error = None;
+            self.check_recent(cx);
+            cx.notify();
+            return;
+        }
+        if let Some(empty) = (0..self.tabs.len()).find(|&i| self.tab_doc(i).is_none()) {
+            self.switch_tab(empty, window, cx);
+            return;
+        }
+        self.park_active_tab(cx);
+        self.active_tab += 1;
+        self.tabs.insert(self.active_tab, Tab::new());
+        self.unpark_active_tab(window, cx);
+    }
+
+    /// Goes to the tab at `index`, which has the file that was asked for. An
+    /// empty tab it was asked for in goes.
+    pub(crate) fn switch_to_open_file(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = (!self.has_document()).then(|| self.tabs[self.active_tab].id);
+        self.switch_tab(index, window, cx);
+        if let Some(index) = empty.and_then(|id| self.tab_index_by_id(id)) {
+            self.close_tab(index, window, cx);
+        }
     }
 
     /// Next (`1`) or previous (`-1`) tab, wrapping around.

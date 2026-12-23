@@ -14,7 +14,7 @@ use super::{
     images::GpuImage,
     layout::{Layout, PageSlot},
 };
-use crate::pdf::{Done, PageChar, PixelRect, Plan, Raster, TileKey};
+use crate::pdf::{Done, PageChar, PageLink, PixelRect, Plan, Raster, TileKey};
 use gpui::*;
 use std::{
     cmp::Reverse,
@@ -52,6 +52,8 @@ pub struct PageCache {
     /// By page, with the width each was drawn at.
     pub thumbs: HashMap<usize, (i32, Rc<GpuImage>)>,
     pub chars: HashMap<usize, Arc<[PageChar]>>,
+    /// The links on the pages in `chars`.
+    pub links: HashMap<usize, Arc<[PageLink]>>,
     /// Pages that can't be drawn.
     pub failed: HashSet<usize>,
 }
@@ -212,8 +214,9 @@ impl PdfViewer {
                     let old = self.cache.thumbs.insert(raster.page, (raster.w, Rc::new(GpuImage::new(image))));
                     self.free_images(old.map(|(_, t)| t));
                 }
-                Done::Chars(page, chars) => {
+                Done::Chars(page, chars, links) => {
                     self.cache.chars.insert(page, chars);
+                    self.cache.links.insert(page, links);
                     self.chars_arrived(page, window, cx);
                 }
                 Done::Failed(page) => {
@@ -436,6 +439,7 @@ impl PdfViewer {
         let gone: Vec<_> = gone.iter().filter_map(|p| cache.thumbs.remove(p)).map(|(_, image)| image).collect();
         for p in far(cache.chars.keys().copied().filter(|p| !chars.contains(p)), page, SPARE_CHARS) {
             cache.chars.remove(&p);
+            cache.links.remove(&p);
         }
         self.free_images(gone);
     }

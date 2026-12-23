@@ -129,11 +129,15 @@ impl PdfViewer {
         } else if self.is_selecting && event.pressed_button == Some(MouseButton::Left) {
             self.extend_selection(event.position, cx);
         }
+        if self.find_hovered_link(event.position) {
+            cx.notify();
+        }
     }
 
     /// The left button was let go, wherever the pointer is.
-    pub(crate) fn pointer_released(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn pointer_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.end_selection();
+        self.release_link(at, window, cx);
         self.finish_sidebar_resize(cx);
         if self.scroll_drag.take().is_some() {
             cx.notify();

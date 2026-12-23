@@ -82,6 +82,12 @@ impl PdfViewer {
                     .size_full()
                     .overflow_scroll()
                     .track_scroll(&self.scroll_handle)
+                    .on_hover(cx.listener(|this, over, window, cx| {
+                        this.pointer_on_pages = *over;
+                        if this.find_hovered_link(window.mouse_position()) {
+                            cx.notify();
+                        }
+                    }))
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .child(content),
             )
@@ -135,6 +141,7 @@ impl PdfViewer {
 
         let selection = self.selection_rects(i);
         let matches = self.results_on(i);
+        let on_link = self.hovered_link.as_ref().is_some_and(|(page, _)| *page == i);
 
         div()
             .id(("page", i))
@@ -161,11 +168,12 @@ impl PdfViewer {
                     inset: false,
                 },
             ])
-            .cursor(CursorStyle::IBeam)
+            .cursor(if on_link { CursorStyle::PointingHand } else { CursorStyle::IBeam })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     this.focus_handle.focus(window, cx);
+                    this.pressed_link = this.link_at(event.position).filter(|_| event.click_count == 1).map(|l| (l, event.position));
                     this.begin_selection(i, event.position, event.click_count, cx);
                     cx.stop_propagation();
                 }),

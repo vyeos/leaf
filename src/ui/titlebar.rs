@@ -68,8 +68,8 @@ impl PdfViewer {
             .child(self.render_tabs(window, cx))
             .child(
                 icon_button("tab-new", "plus", false, true)
-                    .tooltip(tip("Open a PDF in a new tab", Some(&keys("Ctrl T"))))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
+                    .tooltip(tip("New tab", Some(&keys("Ctrl T"))))
+                    .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx))),
             )
     }
 

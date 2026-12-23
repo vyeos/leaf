@@ -60,6 +60,8 @@ src/
     images.rs       images that are only kept on the GPU
     layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
     navigation.rs   pages, scrolling, the sidebar
+    history.rs      back and forward after a jump
+    links.rs        the link under the pointer, and following it
     zoom.rs         zoom modes and steps, zooming at the pointer
     search.rs       the find bar's behaviour
     selection.rs    text selection and copying
@@ -220,7 +222,7 @@ Opening the find bar has the engine read the text of every page into a
 `TextIndex`, from the current page on. Each key press searches what is there on a
 background thread, then the rest as it comes ("3 of 120+"). Results are ranges of
 characters. Where they are on the page is worked out from the characters of the
-pages on screen, so `page_text` and `page_chars` must keep one entry for each of
+pages on screen, so `page_text` and `page_words` must keep one entry for each of
 PDFium's characters. Tests compare the results with PDFium's own search.
 
 ## What surrounds the pages

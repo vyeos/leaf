@@ -285,8 +285,8 @@ impl Worker {
                     self.hand_over(window, epoch, done);
                 }
                 Task::Chars { window, epoch, doc, page } => {
-                    let chars = self.docs.get_mut(&doc).map(|doc| doc.page_chars(page));
-                    let done = chars.map(|c| Done::Chars(page, c.unwrap_or_default().into()));
+                    let words = self.docs.get_mut(&doc).map(|doc| doc.page_words(page).unwrap_or_default());
+                    let done = words.map(|(chars, links)| Done::Chars(page, chars.into(), links.into()));
                     self.hand_over(window, epoch, done.into_iter().collect());
                 }
                 Task::Read { doc, page, index } => self.read(doc, page, &index),

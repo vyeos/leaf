@@ -157,7 +157,7 @@ fn a_window_gets_what_it_asked_for() {
         assert_eq!(image.unwrap().as_bytes(0).unwrap().len(), key.rect().bytes());
     }
     assert!(done.iter().any(|d| matches!(d, Done::Thumb(r, _) if *r == thumb(1))));
-    assert!(done.iter().any(|d| matches!(d, Done::Chars(0, chars) if chars.len() == 11)));
+    assert!(done.iter().any(|d| matches!(d, Done::Chars(0, chars, _) if chars.len() == 11)));
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn a_thumbnail_does_not_push_out_the_pages_being_read() {
 #[test]
 fn characters_and_text_agree() {
     fixtures::with(TestPdf::new().text(&["Two lines", "of text"]), |doc| {
-        let chars = doc.page_chars(0).unwrap();
+        let chars = doc.page_words(0).unwrap().0;
         let text: String = chars.iter().map(|c| c.ch).collect();
         assert_eq!(text, doc.page_text(0).unwrap());
         assert_eq!(text.split_whitespace().collect::<Vec<_>>(), ["Two", "lines", "of", "text"]);
@@ -273,7 +273,7 @@ fn characters_on_a_turned_and_cropped_page() {
     let pdf = TestPdf::new().text(&["Turned"]).turned(90, [50, 100, 450, 750]);
     fixtures::with(pdf, |doc| {
         assert_eq!(doc.page_sizes(), [PageSize { width_pts: 650., height_pts: 400. }]);
-        let chars = doc.page_chars(0).unwrap();
+        let chars = doc.page_words(0).unwrap().0;
         let (first, second) = (chars[0].rect, chars[1].rect);
         assert!((first.top - 22. / 400.).abs() < 0.01, "{first:?}");
         assert!(first.left < 620. / 650. && 620. / 650. < first.left + first.width, "{first:?}");

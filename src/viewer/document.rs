@@ -1,7 +1,7 @@
 //! Opening documents (including password-protected ones), the reading tone,
 //! view mode and document properties.
 
-use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode, tabs::Tab};
+use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode, history::History, tabs::Tab};
 use crate::{
     pdf::{DocRef, OpenError, OpenResult, PageTone, Reply, engine},
     settings::{SavedZoom, Settings},
@@ -85,7 +85,7 @@ impl PdfViewer {
     ) {
         if let Some(index) = self.tab_index_of(&path) {
             self.overlay = None;
-            self.switch_tab(index, window, cx);
+            self.switch_to_open_file(index, window, cx);
             return;
         }
         self.wait_for(Opening::start(path, password), window, cx);
@@ -146,7 +146,7 @@ impl PdfViewer {
         };
         // Asked for twice before it was there.
         if let Some(index) = self.tab_index_of(&path) {
-            self.switch_tab(index, window, cx);
+            self.switch_to_open_file(index, window, cx);
             return;
         }
         let page_sizes = opened.page_sizes;
@@ -205,6 +205,7 @@ impl PdfViewer {
         if let ZoomMode::Custom(z) = self.zoom_mode {
             self.zoom = z;
         }
+        self.history = History::default();
         self.pending_jump = Some(self.current_page);
         self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.thumb_scroll_handle.set_offset(point(px(0.0), px(0.0)));

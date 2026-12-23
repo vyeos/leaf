@@ -41,6 +41,8 @@ actions!(
         NextPage,
         FirstPage,
         LastPage,
+        Back,
+        Forward,
         ScrollUp,
         ScrollDown,
         ScreenUp,
@@ -74,6 +76,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("2"), FitWidth, viewer),
         KeyBinding::new(secondary!("g"), GoToPage, viewer),
         KeyBinding::new(secondary!("b"), ToggleSidebar, viewer),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-[" } else { "alt-left" }, Back, viewer),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-]" } else { "alt-right" }, Forward, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
         KeyBinding::new(secondary!(","), ToggleSettings, viewer),
         KeyBinding::new("escape", Escape, viewer),
@@ -123,7 +127,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Tabs",
         &[
             ("Ctrl Tab / Ctrl Shift Tab", "Next / previous tab"),
-            ("Ctrl T", "Open a PDF in a new tab"),
+            ("Ctrl T", "New tab"),
             ("Ctrl W", "Close the tab"),
             ("Ctrl N", "New window"),
             ("Drag a tab", "Reorder, or move to a window"),
@@ -138,6 +142,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Space / Shift Space", "Scroll a screen down / up"),
             ("Home / End", "First / last page"),
             ("Ctrl G", "Go to page"),
+            ("Alt Left / Alt Right", "Back / forward after a jump"),
         ],
     ),
     (
@@ -198,8 +203,7 @@ impl PdfViewer {
     /// Hooks every action up to the element carrying the root key context.
     pub(crate) fn on_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
-            // The tab row's + button.
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
             .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
                 crate::open_window(None, None, cx).detach();
             }))
@@ -228,10 +232,21 @@ impl PdfViewer {
             }))
             .on_action(cx.listener(|this, _: &PrevPage, window, cx| this.change_page(-1, window, cx)))
             .on_action(cx.listener(|this, _: &NextPage, window, cx| this.change_page(1, window, cx)))
-            .on_action(cx.listener(|this, _: &FirstPage, window, cx| this.jump_to_page(0, window, cx)))
+            .on_action(cx.listener(|this, _: &FirstPage, window, cx| this.go_to_page(0, window, cx)))
             .on_action(cx.listener(|this, _: &LastPage, window, cx| {
-                this.jump_to_page(this.page_count().saturating_sub(1), window, cx)
+                this.go_to_page(this.page_count().saturating_sub(1), window, cx)
             }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| this.step_history(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Forward, window, cx| this.step_history(true, window, cx)))
+            // The buttons at the side of some mice.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| this.step_history(false, window, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| this.step_history(true, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_by(-ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_by(ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScreenUp, window, cx| {
@@ -302,7 +317,7 @@ impl PdfViewer {
                 match raw.parse::<usize>() {
                     Ok(n) if count > 0 => {
                         self.focus_handle.focus(window, cx);
-                        self.jump_to_page(n.clamp(1, count) - 1, window, cx);
+                        self.go_to_page(n.clamp(1, count) - 1, window, cx);
                         // Show the clamped value even if the page didn't change.
                         self.reset_page_input(window, cx);
                     }

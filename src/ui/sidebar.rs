@@ -93,7 +93,7 @@ impl PdfViewer {
                 .border_color(if is_current { theme::accent() } else { gpui::transparent_black() })
                 .when(!is_current, |el| el.hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| this.jump_to_page(i, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.go_to_page(i, window, cx)))
                 .child(
                     div()
                         .relative()
@@ -206,7 +206,7 @@ impl PdfViewer {
                 .when(page.is_some(), |el| el.cursor_pointer().active(|s| s.bg(theme::active())))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(p) = page {
-                        this.jump_to_page(p, window, cx);
+                        this.go_to_page(p, window, cx);
                     }
                 }))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(title))

@@ -6,6 +6,8 @@
 //! - [`document`]: opening, closing, passwords, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
+//! - [`history`]: back and forward
+//! - [`links`]: following links
 //! - [`zoom`]: zoom levels, fit width / fit page, anchored zoom
 //! - [`rendering`]: what the engine should draw, and the images kept
 //! - [`images`]: images that are only on the GPU
@@ -18,9 +20,11 @@
 
 pub mod chrome;
 pub mod document;
+mod history;
 pub mod images;
 pub mod keys;
 pub mod layout;
+mod links;
 mod navigation;
 pub mod persistence;
 pub mod rendering;
@@ -32,7 +36,7 @@ pub mod zoom;
 
 use crate::{
     family::panel::{Closed, Page, Settings as FamilySettings},
-    pdf::{DocRef, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
+    pdf::{DocRef, LinkTarget, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
     settings::Settings,
     theme::size,
     ui::{input::TextInput, scrollbar::ScrollDrag},
@@ -177,6 +181,8 @@ pub struct PdfViewer {
     pub(crate) current_page: usize,
     /// Page to scroll to once the next layout (with final zoom) is known.
     pub(crate) pending_jump: Option<usize>,
+    /// Where jumps left from, for Back.
+    pub(crate) history: history::History,
 
     // View settings
     pub(crate) zoom: f32,
@@ -233,6 +239,12 @@ pub struct PdfViewer {
     pub(crate) selection: Option<TextSelection>,
     pub(crate) press: Option<selection::Press>,
     pub(crate) is_selecting: bool,
+
+    // Links: the one under the pointer and the one pressed, each with its page
+    /// The pointer is on the pages, with nothing over them there.
+    pub(crate) pointer_on_pages: bool,
+    pub(crate) hovered_link: Option<(usize, LinkTarget)>,
+    pub(crate) pressed_link: Option<((usize, LinkTarget), Point<Pixels>)>,
 
     /// Why the last file failed to open, shown in place of the welcome page
     /// while nothing else is open: (file name, message).
@@ -329,6 +341,7 @@ impl PdfViewer {
             missing_recent: HashSet::new(),
             current_page: 0,
             pending_jump: None,
+            history: Default::default(),
             zoom: 1.0,
             zoom_mode: ZoomMode::FitWidth,
             view_mode: ViewMode::from_key(&settings.view_mode).unwrap_or(ViewMode::Continuous),
@@ -364,6 +377,9 @@ impl PdfViewer {
             selection: None,
             press: None,
             is_selecting: false,
+            pointer_on_pages: false,
+            hovered_link: None,
+            pressed_link: None,
             open_error: None,
             overlay: None,
             password_input,

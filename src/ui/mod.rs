@@ -146,9 +146,9 @@ fn watch_pointer(cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
                     _ = moves.update(cx, |viewer, cx| viewer.pointer_moved(event, window, cx));
                 }
             });
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    _ = view.update(cx, |viewer, cx| viewer.pointer_released(cx));
+                    _ = view.update(cx, |viewer, cx| viewer.pointer_released(event.position, window, cx));
                 }
             });
         },
@@ -185,7 +185,7 @@ impl PdfViewer {
             } else {
                 self.render_stage_state(window, cx).into_any_element()
             })
-            .children(if has_doc { self.render_selection_note() } else { None })
+            .children(if has_doc { self.render_note(window) } else { None })
             .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {
                 let controls = self.render_controls(window, cx);
                 d.child(self.fade("controls", controls))
@@ -235,6 +235,17 @@ impl PdfViewer {
             self.jump_to_page(page, window, cx);
         } else if self.view_mode != ViewMode::SinglePage {
             self.sync_current_page_from_scroll(window, cx);
+        }
+
+        if let Some(page) = self.thumb_to_reveal.take() {
+            self.reveal_thumbnail(page);
+        }
+        // The pages may have moved under the pointer.
+        self.find_hovered_link(window.mouse_position());
+        // Drawn for the first time in this frame, the list knows its height in
+        // the next.
+        if self.thumb_to_reveal.is_some() {
+            window.request_animation_frame();
         }
     }
 }

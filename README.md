@@ -14,8 +14,9 @@ Runs on Windows, macOS and Linux.
 | Feature | Details |
 | --- | --- |
 | Open | Native file picker, drag and drop, `leaf file.pdf`, recent files when nothing is open |
-| Tabs | Each file opens in a tab, as in a browser: opening a PDF while Leaf runs adds a tab to its front window (Ctrl T opens one, Ctrl Tab switches, Ctrl W closes). Drag a tab along the row to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
-| Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
+| Tabs | Each file opens in a tab, as in a browser: opening a PDF while Leaf runs adds a tab to its front window (Ctrl T opens an empty one with the recent files, Ctrl Tab switches, Ctrl W closes). Drag a tab along the row to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
+| Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar. Back and forward after any jump (Alt Left / Alt Right, or the mouse's side buttons) |
+| Links | Links in the document and web addresses in its text; the corner shows where one leads. Web and mail links open in your browser and mail app; links that would start a program or open a file do nothing |
 | Zoom | Ctrl = / Ctrl - to zoom, fit page (Ctrl 0), actual size (Ctrl 1), fit width (Ctrl 2), presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |

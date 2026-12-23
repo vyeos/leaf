@@ -5,6 +5,7 @@ use super::{
     document::Document,
     render::PageTone,
     search::TextIndex,
+    links::PageLink,
     text::PageChar,
     tiles::{PixelRect, Raster, TileKey},
     wake::WakeSignal,
@@ -51,7 +52,7 @@ pub enum Done {
     Tile(TileKey, Arc<RenderImage>),
     /// A preview or a thumbnail.
     Thumb(Raster, Arc<RenderImage>),
-    Chars(usize, Arc<[PageChar]>),
+    Chars(usize, Arc<[PageChar]>, Arc<[PageLink]>),
     /// The page can't be drawn or read: asking again won't help.
     Failed(usize),
 }
@@ -184,7 +185,7 @@ impl WindowState {
             plan.ahead.retain(tile);
             plan.previews.retain(image);
             plan.thumbs.retain(image);
-            plan.chars.retain(|p| !ready.iter().any(|d| matches!(d, Done::Chars(page, _) if page == p)));
+            plan.chars.retain(|p| !ready.iter().any(|d| matches!(d, Done::Chars(page, ..) if page == p)));
         }
         let mut stop = false;
         if let Some(flight) = &mut self.in_flight {
