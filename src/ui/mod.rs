@@ -81,7 +81,7 @@ impl Render for PdfViewer {
             );
 
         let fullscreen = self.frame.fullscreen;
-        let root = kit::window_root("root", window).key_context(self.root_key_context());
+        let root = kit::window_root("root", &self.focus_handle, window).key_context(self.root_key_context(cx));
         self.on_actions(root, cx)
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
             .child(watch_pointer(cx))

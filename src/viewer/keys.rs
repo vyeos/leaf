@@ -81,9 +81,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(if cfg!(target_os = "macos") { "cmd-[" } else { "alt-left" }, Back, viewer),
         KeyBinding::new(if cfg!(target_os = "macos") { "cmd-]" } else { "alt-right" }, Forward, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
-        KeyBinding::new(secondary!(","), ToggleSettings, viewer),
-        KeyBinding::new("escape", Escape, viewer),
-        KeyBinding::new("escape", Escape, Some("Dialog")),
+        KeyBinding::new(secondary!(","), ToggleSettings, Some("Viewer || Settings")),
+        KeyBinding::new("escape", Escape, Some("Viewer || Settings || Dialog")),
         KeyBinding::new("left", PrevPage, reader),
         KeyBinding::new("pageup", PrevPage, reader),
         KeyBinding::new("right", NextPage, reader),
@@ -97,8 +96,8 @@ pub fn bind_keys(cx: &mut App) {
         // Mac keyboards have no Home / End.
         KeyBinding::new(secondary!("up"), FirstPage, reader),
         KeyBinding::new(secondary!("down"), LastPage, reader),
-        KeyBinding::new("shift-/", ToggleHelp, reader),
-        KeyBinding::new("?", ToggleHelp, reader),
+        KeyBinding::new("shift-/", ToggleHelp, Some("Reader || Settings")),
+        KeyBinding::new("?", ToggleHelp, Some("Reader || Settings")),
         KeyBinding::new("f", ToggleFullscreen, reader),
     ]);
     // Mac tab keys: Cmd Tab is the system's app switcher.
@@ -160,6 +159,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("F / F11", "Full screen"),
             ("?", "Shortcuts"),
             ("Ctrl ,", "Settings"),
+            ("Tab", "Go through the controls"),
         ],
     ),
 ];
@@ -192,15 +192,21 @@ pub fn shortcuts() -> Shortcuts {
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
-    /// True while a dialog (not Settings) is open:
-    /// keys other than Esc are not for the viewer then.
+    /// True while a dialog (not Settings) is open.
     pub(crate) fn dialog_open(&self) -> bool {
         self.overlay.as_ref().is_some_and(|o| *o != Overlay::Settings)
     }
 
-    /// The root's key context: `Viewer`, or `Dialog` while a dialog is open.
-    pub(crate) fn root_key_context(&self) -> &'static str {
-        if self.dialog_open() { "Dialog" } else { "Viewer" }
+    /// The root's key context: `Viewer`, but `Dialog` or `Settings` while one is
+    /// open, so that no key acts on the document behind it. Letters typed into
+    /// the search in Settings aren't shortcuts either.
+    pub(crate) fn root_key_context(&self, cx: &App) -> &'static str {
+        match self.overlay {
+            None => "Viewer",
+            Some(Overlay::Settings) if self.family.read(cx).typing() => "Searching",
+            Some(Overlay::Settings) => "Settings",
+            Some(_) => "Dialog",
+        }
     }
 
     /// Hooks every action up to the element carrying the root key context.

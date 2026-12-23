@@ -59,11 +59,6 @@ pub use selection::TextSelection;
 pub use tabs::{DraggedTab, Tab};
 pub use zoom::ZoomMode;
 
-/// Settings (the theme, the shortcuts, updates), one for every window.
-struct SharedFamily(Entity<FamilySettings>);
-
-impl Global for SharedFamily {}
-
 /// How long an on-screen message stays up.
 const OSD_FOR: Duration = Duration::from_millis(1600);
 /// Errors stay up longer: there is more to read.
@@ -302,17 +297,10 @@ impl PdfViewer {
         let password_input = cx.new(|cx| TextInput::new("Password", window, cx).masked());
         // One theme and update state for all windows, so a second window
         // doesn't schedule its own update checks.
-        let family = match cx.try_global::<SharedFamily>() {
-            Some(shared) => shared.0.clone(),
-            None => {
-                let family = cx.new(|cx| FamilySettings::new(&crate::APP, keys::shortcuts(), cx));
-                cx.set_global(SharedFamily(family.clone()));
-                family
-            }
-        };
+        let family = FamilySettings::shared(&crate::APP, keys::shortcuts, cx);
         let family_events = [
-            cx.subscribe_in(&family, window, |this, _, _: &Closed, window, cx| {
-                if this.settings_open() {
+            cx.subscribe_in(&family, window, |this, _, closed: &Closed, window, cx| {
+                if closed.window == window.window_handle().window_id() && this.settings_open() {
                     this.close_overlay(window, cx);
                 }
             }),

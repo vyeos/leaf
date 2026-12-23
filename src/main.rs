@@ -17,7 +17,6 @@
 mod assets;
 #[allow(dead_code)] // The same in every app, and not every app uses all of it.
 mod family;
-mod instance;
 mod pdf;
 mod platform;
 mod print;
@@ -34,37 +33,26 @@ use gpui::{
 use std::path::PathBuf;
 
 use crate::assets::Assets;
+use crate::family::instance::{self, Launch};
 use crate::viewer::{Opening, PdfViewer};
 
 /// Leaf as the shared code ([`family`]) knows it.
 pub static APP: family::AppInfo =
-    family::AppInfo { name: "Leaf", slug: "leaf", repo: "vyeos/leaf", accent: theme::ACCENT };
+    family::AppInfo { name: "Leaf", slug: "leaf", repo: "vyeos/leaf", accent: theme::ACCENT, library: Some("pdfium") };
 
 fn main() {
-    // The files given on the command line (`leaf a.pdf b.pdf`, or a desktop
-    // "Open with"), absolute, as the running Leaf may have another folder.
-    let from_args: Vec<PathBuf> =
-        std::env::args_os().skip(1).map(|arg| std::path::absolute(&arg).unwrap_or_else(|_| arg.into())).collect();
+    family::free_large_buffers_at_once();
 
-    // If Leaf already runs, it opens them, as tabs in its front window.
+    // The files given on the command line: `leaf a.pdf b.pdf`, or a desktop
+    // "Open with". If Leaf already runs, it opens them, as tabs in its front window.
+    let launch = Launch::from_args();
     let (open_tx, open_rx) = flume::unbounded::<instance::Request>();
-    match instance::claim(&from_args) {
-        instance::Instance::Forwarded => return,
-        instance::Instance::Primary(requests) => {
-            let open_tx = open_tx.clone();
-            std::thread::spawn(move || {
-                for request in requests.iter() {
-                    if open_tx.send(request).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        instance::Instance::Alone => {}
+    if !instance::claim(&APP, settings::Settings::config_dir(), &launch, open_tx.clone()) {
+        return;
     }
 
     // Starting the GPU takes a while: the engine opens the files meanwhile.
-    let mut from_args = from_args.into_iter().map(|path| Opening::start(path, None)).collect::<Vec<_>>().into_iter();
+    let mut from_args = launch.paths.into_iter().map(|path| Opening::start(path, None)).collect::<Vec<_>>().into_iter();
 
     // Leaf says itself when to quit: see `quit_without_windows`.
     let app = gpui_platform::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
@@ -108,7 +96,7 @@ fn main() {
             // gets a new window.
             while let Ok(paths) = open_rx.recv_async().await {
                 let front = cx.update(|cx| {
-                    let windows = cx.window_stack().unwrap_or_else(|| cx.windows());
+                    let windows = cx.window_stack().filter(|w| !w.is_empty()).unwrap_or_else(|| cx.windows());
                     windows.into_iter().find_map(|w| w.downcast::<PdfViewer>())
                 });
                 let mut paths = paths.into_iter();

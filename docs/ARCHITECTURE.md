@@ -111,12 +111,14 @@ Rules that keep it navigable:
   is the exception: it is GPUI's own example in one piece, kept close to the
   original so fixes upstream are easy to bring over.
 - **Key bindings use GPUI actions and key contexts** (`viewer/keys.rs`),
-  not raw key handlers. Three contexts:
+  not raw key handlers. Four contexts:
   - `Viewer` on the window root: Ctrl / Cmd shortcuts and function keys.
   - `Reader` on the focused reading area (the pages, or the empty state):
     plain keys such as the arrows, Space and `?`. The text boxes are outside
     it, so typing in them is never taken for a shortcut.
   - `Dialog` replaces `Viewer` while a dialog is open, with only Esc bound.
+  - `Settings` does while Settings is open, with Esc, `?` and `Ctrl ,`: the
+    document behind it doesn't move.
 
   The text input has its own `TextInput` context (`family/input.rs`), which sits
   deeper and so wins for keys it binds, such as Ctrl C.
@@ -304,7 +306,7 @@ or a scroll bar dragged across one must keep going.
 | "Open with" before the window exists (macOS) | An unbounded `flume` channel drained by `cx.spawn` |
 | A tab dragged to another window | The source window keeps the mouse while the button is down; its root's `on_mouse_up_out` finds the Leaf window under the pointer (or opens one) and reopens the file there |
 | Reordering tabs while dragging | Each tab's `on_drag_move` moves the dragged tab into its place once the pointer passes its middle |
-| One Leaf at a time | `instance.rs`: a lock file in the settings folder; a later launch sends its paths to the first Leaf over localhost and exits |
+| One Leaf at a time | `family/instance.rs`: a lock file in the settings folder; a later launch sends its paths to the first Leaf over localhost and exits |
 
 ## Shared code: `src/family`
 
@@ -323,6 +325,11 @@ itself in as `family::AppInfo` (`main.rs`).
   a redraw.
 - `kit.rs`: the widgets: title bar, dock, buttons, menus, dialogs, tooltips,
   messages, the empty and error screens.
+- `focus.rs`: which part of the window has the keys: Tab between the controls,
+  dialogs that keep them (`focus::keep`), and the content getting them back.
+  GPUI 0.2 has no support for screen readers; 0.3, which Leaf uses, does.
+- `menu.rs`: the right-click menu. An app passes rows to `menu::show`;
+  `kit::window_root` draws it, and it swallows every key while it is open.
 - `icons/` and `icons.rs`: the icons, and the list that puts them in the binary.
 - `input.rs`: the text input (GPUI's example, ported).
 - `fonts.rs`: the list of installed fonts behind Settings' font rows.
@@ -330,10 +337,18 @@ itself in as `family::AppInfo` (`main.rs`).
   bar's update button. It owns the theme and looks at the file's timestamp on
   a timer, so a change made by hand or in another app shows within two seconds.
 - `update.rs`: release checks, downloads and installs (see RELEASE.md).
+  Downloads go to a folder only the user can get into (`~/.cache/vyeos`,
+  `~/Library/Caches/vyeos`, `%LOCALAPPDATA%\vyeos`), are checked again as
+  they are installed, and are replaced all together or not at all.
+- `quit.rs`: asks every window before the app quits or restarts into an
+  update. A window with something to lose registers `quit::guard`.
+- `instance.rs`: one running app. The first takes `instance.lock` and listens
+  on a localhost port named in `instance.txt` (with a token); a later launch
+  forwards its files there and exits. The version an update starts comes with
+  `--after-update` and waits for the old one to be gone.
 
-Leaf makes one `Settings` entity for the whole app (the `SharedFamily` global in
-`viewer/mod.rs`) and every window subscribes to it, so a second window doesn't
-start its own update checks.
+There is one `Settings` entity for the whole app (`Settings::shared`) and every
+window subscribes to it, so a second window doesn't start its own update checks.
 
 ## Platform pieces
 
@@ -343,10 +358,6 @@ start its own update checks.
 - `platform.rs`: the app id `leaf` (it must match the Linux `.desktop`
   file), the macOS menu with Quit, the Dock icon from `build.rs`'s PNG for a
   bare binary, and `file_url_to_path` for "Open with" events.
-- `instance.rs`: the one running Leaf. The first takes `instance.lock` and
-  listens on a localhost port named in `instance.txt` (with a token); a later
-  launch forwards its files there and exits, so double-clicking PDFs adds tabs
-  instead of windows.
 - `main.rs`: open the files passed as arguments, one tab each, in the first
   window; queue macOS `on_open_urls` events and forwarded launches until a window exists, then open
   them as a tab in the frontmost Leaf window (a new window if none is open);

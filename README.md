@@ -23,7 +23,7 @@ Runs on Windows, macOS and Linux.
 | Print | Ctrl P, with the system's own dialog: printer, pages and copies. On Linux desktops without one, Leaf shows a small one of its own and prints through CUPS |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
 | Shortcuts | Press `?` in the app for the full list |
-| Look | Dark or light, the accent, the fonts, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any color and text size |
+| Look | Dark or light, the accent, the fonts, the text size, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any other color |
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. First/last page

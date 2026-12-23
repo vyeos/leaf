@@ -71,7 +71,7 @@ impl PdfViewer {
         let pages_area = div()
             .id("reader")
             .track_focus(&self.focus_handle)
-            .when(!self.dialog_open(), |d| d.key_context("Reader"))
+            .when(self.overlay.is_none(), |d| d.key_context("Reader"))
             .relative()
             .flex_1()
             .min_h_0()
