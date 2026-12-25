@@ -126,6 +126,8 @@ impl PdfViewer {
         } else if let Some(drag) = self.scroll_drag {
             let pointer = if drag.axis == Axis::Vertical { event.position.y } else { event.position.x };
             self.drag_scrollbar(pointer.into(), cx);
+        } else if self.picking_area() && event.pressed_button == Some(MouseButton::Left) {
+            self.drag_area(event.position, cx);
         } else if self.is_selecting && event.pressed_button == Some(MouseButton::Left) {
             self.extend_selection(event.position, cx);
         }
@@ -136,6 +138,7 @@ impl PdfViewer {
 
     /// The left button was let go, wherever the pointer is.
     pub(crate) fn pointer_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_area(cx);
         self.end_selection();
         self.release_link(at, window, cx);
         self.finish_sidebar_resize(cx);

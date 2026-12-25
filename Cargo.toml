@@ -8,6 +8,8 @@ description = "Leaf: a calm, fast PDF reader"
 
 [dependencies]
 anyhow = "1"
+# Copying part of a page (src/clipboard.rs): GPUI's clipboard has only text on Linux.
+arboard = { version = "3.6", features = ["wayland-data-control"] }
 flume = { version = "0.11", default-features = false, features = ["async"] }
 gpui = "0.3.0"
 # Opens the windows: GPUI for this system (Direct3D, Metal or Vulkan).

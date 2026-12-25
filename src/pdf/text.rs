@@ -20,7 +20,7 @@ pub struct NormRect {
 
 impl NormRect {
     /// Between two opposite corners, whichever they are, kept on the page.
-    fn from_corners((ax, ay): (f32, f32), (bx, by): (f32, f32)) -> Self {
+    pub fn from_corners((ax, ay): (f32, f32), (bx, by): (f32, f32)) -> Self {
         let clamp = |v: f32| v.clamp(0.0, 1.0);
         let (left, right) = (clamp(ax.min(bx)), clamp(ax.max(bx)));
         let (top, bottom) = (clamp(ay.min(by)), clamp(ay.max(by)));

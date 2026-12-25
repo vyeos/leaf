@@ -190,6 +190,7 @@ impl PdfViewer {
         self.selection = None;
         self.press = None;
         self.is_selecting = false;
+        self.area = Default::default();
 
         // Restore page and zoom, or pick a sensible default: slides fit the
         // whole page, portrait documents fit the width.

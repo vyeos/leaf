@@ -2,6 +2,7 @@
 //!
 //! The behaviour is split by concern, each file adding methods to [`PdfViewer`]:
 //!
+//! - [`area`]: copying part of a page as a picture
 //! - [`chrome`]: the controls fading in full screen
 //! - [`context_menu`]: the menu a right click opens
 //! - [`document`]: opening, closing, passwords, reading tone
@@ -20,6 +21,7 @@
 //! - [`save_copy`]: saving a copy of the file
 //! - [`tabs`]: several documents per window, and moving them between windows
 
+mod area;
 pub mod chrome;
 mod context_menu;
 pub mod document;
@@ -245,6 +247,9 @@ pub struct PdfViewer {
     pub(crate) press: Option<selection::Press>,
     pub(crate) is_selecting: bool,
 
+    /// Choosing part of a page to copy as a picture.
+    pub(crate) area: area::AreaPick,
+
     // Links: the one under the pointer and the one pressed, each with its page
     /// The pointer is on the pages, with nothing over them there.
     pub(crate) pointer_on_pages: bool,
@@ -394,6 +399,7 @@ impl PdfViewer {
             selection: None,
             press: None,
             is_selecting: false,
+            area: Default::default(),
             pointer_on_pages: false,
             hovered_link: None,
             pressed_link: None,

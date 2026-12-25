@@ -251,6 +251,10 @@ bar and the islands.
 the bottom left of the pages, above the islands where they leave it no room
 beside them. The pointer goes through it.
 
+**Copying an area.** The pointer is a crosshair until the box is drawn or Esc ends
+it, and a message says what to do. The box has a hairline in the accent and the
+selection's tint inside, and no handles: a box that came out wrong is drawn again.
+
 **Full screen.** What the title bar holds and the controls float over the pages,
 on islands or on two bars, and fade out after 2 s without the pointer moving,
 with the cursor. They stay while the pointer is over them, while a menu, a

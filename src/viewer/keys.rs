@@ -32,6 +32,7 @@ actions!(
         Find,
         Print,
         CopySelection,
+        CopyArea,
         ZoomIn,
         ZoomOut,
         ActualSize,
@@ -71,6 +72,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("f"), Find, viewer),
         KeyBinding::new(secondary!("p"), Print, viewer),
         KeyBinding::new(secondary!("c"), CopySelection, viewer),
+        KeyBinding::new(secondary!("shift-c"), CopyArea, viewer),
         KeyBinding::new(secondary!("="), ZoomIn, viewer),
         KeyBinding::new(secondary!("-"), ZoomOut, viewer),
         KeyBinding::new(secondary!("0"), FitPage, viewer),
@@ -122,6 +124,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl F", "Find in document"),
             ("Enter / Shift Enter", "Next / previous result"),
             ("Ctrl C", "Copy selected text"),
+            ("Ctrl Shift C", "Copy an area as an image"),
             ("Esc", "Close / clear selection"),
         ],
     ),
@@ -231,6 +234,7 @@ impl PdfViewer {
                     this.copy_selection(window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &CopyArea, window, cx| this.pick_area(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_step(1, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_step(-1, cx)))
             .on_action(cx.listener(|this, _: &ActualSize, _, cx| this.set_zoom_mode(ZoomMode::Custom(1.0), cx)))
@@ -274,13 +278,15 @@ impl PdfViewer {
     }
 
     /// Esc closes or clears the topmost thing: a menu, then a dialog or
-    /// Settings, then an edit in the page box, the find bar, the
+    /// Settings, then choosing an area, an edit in the page box, the find bar, the
     /// text selection, and last full screen.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_menu.is_some() {
             self.close_menu(cx);
         } else if self.overlay.is_some() {
             self.close_overlay(window, cx);
+        } else if self.picking_area() {
+            self.stop_picking(cx);
         } else if self.page_input.read(cx).is_focused(window) {
             self.reset_page_input(window, cx);
             self.focus_handle.focus(window, cx);
