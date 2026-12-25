@@ -14,14 +14,14 @@ use super::{
     images::GpuImage,
     layout::{Layout, PageSlot},
 };
-use crate::pdf::{Done, PageChar, PixelRect, Plan, Raster, TileKey};
+use crate::pdf::{Done, PageChar, PageLink, PixelRect, Plan, Raster, TileKey};
 use gpui::*;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// Bytes of tiles kept (four a pixel, on the GPU only). What is on screen is
@@ -32,6 +32,8 @@ const TILE_BYTES: usize = 96 << 20;
 /// the other way.
 const AHEAD: f32 = 1.5;
 const BEHIND: f32 = 0.5;
+/// How long after moving the view still counts as scrolling.
+const SCROLLING_FOR: Duration = Duration::from_millis(200);
 /// Pages past the view with a small image to stand in for them.
 const PREVIEWS_AHEAD: usize = 3;
 /// Thumbnails kept beyond those wanted now: a Letter page 360 px wide is about
@@ -50,6 +52,8 @@ pub struct PageCache {
     /// By page, with the width each was drawn at.
     pub thumbs: HashMap<usize, (i32, Rc<GpuImage>)>,
     pub chars: HashMap<usize, Arc<[PageChar]>>,
+    /// The links on the pages in `chars`.
+    pub links: HashMap<usize, Arc<[PageLink]>>,
     /// Pages that can't be drawn.
     pub failed: HashSet<usize>,
 }
@@ -210,8 +214,9 @@ impl PdfViewer {
                     let old = self.cache.thumbs.insert(raster.page, (raster.w, Rc::new(GpuImage::new(image))));
                     self.free_images(old.map(|(_, t)| t));
                 }
-                Done::Chars(page, chars) => {
+                Done::Chars(page, chars, links) => {
                     self.cache.chars.insert(page, chars);
+                    self.cache.links.insert(page, links);
                     self.chars_arrived(page, window, cx);
                 }
                 Done::Failed(page) => {
@@ -232,6 +237,9 @@ impl PdfViewer {
         let view = self.view();
         if view.y != self.last_scroll_y {
             self.going_up = view.y < self.last_scroll_y;
+            // Further than that is a jump.
+            let near = (view.y - self.last_scroll_y).abs() < view.h * 2.;
+            self.scrolled_at = near.then(Instant::now);
             self.last_scroll_y = view.y;
         }
 
@@ -320,6 +328,7 @@ impl PdfViewer {
             epoch: self.epoch,
             doc: doc.handle.id(),
             tone: self.tone,
+            scrolling: self.scrolled_at.is_some_and(|at| at.elapsed() < SCROLLING_FOR),
             visible: if self.is_zooming { Vec::new() } else { missing_now },
             ahead: ahead.into_iter().filter(missing).collect(),
             chars: chars.iter().copied().filter(|p| !cache.chars.contains_key(p)).collect(),
@@ -430,6 +439,7 @@ impl PdfViewer {
         let gone: Vec<_> = gone.iter().filter_map(|p| cache.thumbs.remove(p)).map(|(_, image)| image).collect();
         for p in far(cache.chars.keys().copied().filter(|p| !chars.contains(p)), page, SPARE_CHARS) {
             cache.chars.remove(&p);
+            cache.links.remove(&p);
         }
         self.free_images(gone);
     }

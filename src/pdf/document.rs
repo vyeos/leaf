@@ -11,12 +11,14 @@ use std::{
     io::{ErrorKind, Read, Seek, SeekFrom},
     path::Path,
     ptr::null_mut,
+    time::SystemTime,
 };
 
 /// Pages kept loaded. Loading one parses its content, and a loaded page also
 /// keeps its decoded pictures, which is most of the work of showing a scan
-/// again at another place or size. The engine lets them go when idle.
-const LOADED_PAGES: usize = 3;
+/// again at another place or size. The engine lets them go when idle. One more
+/// than the previews ahead, so that they don't push out the page on screen.
+const LOADED_PAGES: usize = 4;
 
 /// Why a document could not be opened, phrased for the user.
 #[derive(Debug)]
@@ -55,15 +57,25 @@ struct FileAccess {
     get_block: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_uchar, c_ulong) -> c_int,
     param: *mut c_void,
     file: File,
+    /// When the file was last changed, as of opening it.
+    modified: Option<SystemTime>,
     /// PDFium asks for a few hundred bytes at a time: read ahead.
     ahead: Vec<u8>,
     ahead_at: u64,
+    /// Bytes handed to PDFium since the document was last opened afresh.
+    taken: usize,
 }
 
 const READ_AHEAD: usize = 64 << 10;
 
 impl FileAccess {
+    /// Another program wrote over the file since it was opened.
+    fn changed(&self) -> bool {
+        self.file.metadata().is_ok_and(|now| now.len() != self.len as u64 || now.modified().ok() != self.modified)
+    }
+
     fn read(&mut self, at: u64, out: &mut [u8]) -> std::io::Result<()> {
+        self.taken += out.len();
         if out.len() >= READ_AHEAD {
             self.file.seek(SeekFrom::Start(at))?;
             return self.file.read_exact(out);
@@ -104,10 +116,12 @@ pub struct Document {
     /// the version: no callbacks.
     form_info: *mut [u64; 128],
     access: *mut FileAccess,
-    /// Loaded pages, the last used at the end.
-    loaded: Vec<(usize, PageHandle)>,
+    /// Loaded pages, the first to go at the start.
+    pub(super) loaded: Vec<(usize, PageHandle)>,
     /// A page being drawn in steps: not to be closed meanwhile.
     pub(super) drawing: Option<usize>,
+    /// To open it afresh with: see [`Self::shed`].
+    password: Option<String>,
 }
 
 impl Document {
@@ -117,7 +131,8 @@ impl Document {
             _ => OpenError::Other(format!("Could not open the file: {err}")),
         };
         let file = File::open(path).map_err(failed)?;
-        let len = file.metadata().map_err(failed)?.len();
+        let metadata = file.metadata().map_err(failed)?;
+        let len = metadata.len();
         if len == 0 {
             return Err(OpenError::Damaged);
         }
@@ -129,8 +144,10 @@ impl Document {
             get_block: read_block,
             param: null_mut(),
             file,
+            modified: metadata.modified().ok(),
             ahead: Vec::new(),
             ahead_at: 0,
+            taken: 0,
         }));
         // SAFETY: `access` outlives the document: freed in `drop`, after it.
         let handle = unsafe {
@@ -145,6 +162,7 @@ impl Document {
             access,
             loaded: Vec::new(),
             drawing: None,
+            password: password.map(Into::into),
         };
         if doc.handle.is_null() {
             // SAFETY: no arguments.
@@ -164,10 +182,67 @@ impl Document {
                 let mut info = Box::new([0u64; 128]);
                 *info.as_mut_ptr().cast::<c_int>() = 2;
                 doc.form_info = Box::into_raw(info);
-                doc.form = library.FPDFDOC_InitFormFillEnvironment(doc.handle.cast(), doc.form_info.cast()).cast();
+                doc.open_form();
             }
         }
         Ok(doc)
+    }
+
+    /// # Safety
+    /// The document has a form and `form_info`, and no form open.
+    unsafe fn open_form(&mut self) {
+        // SAFETY: as the caller promises.
+        let form = unsafe { self.library.FPDFDOC_InitFormFillEnvironment(self.handle.cast(), self.form_info.cast()) };
+        self.form = form.cast();
+    }
+
+    /// PDFium keeps every object it has read, a scan's compressed pictures
+    /// above all, until the document closes: going through a file once would
+    /// keep all of it in memory. So once more than `limit` bytes were read,
+    /// this opens the document afresh over the same open file and closes the
+    /// old one, which stays if that fails or the file was written over since.
+    /// Whether it was done.
+    pub(super) fn shed(&mut self, limit: usize) -> bool {
+        // SAFETY: `access` is this document's own, and PDFium isn't reading now.
+        if self.drawing.is_some() || unsafe { (*self.access).taken } <= limit {
+            return false;
+        }
+        // SAFETY: as in `open` and `drop`; `access` serves both documents.
+        unsafe {
+            // Done or not, don't try again until as much was read once more.
+            let changed = (*self.access).changed();
+            let fresh = match changed {
+                true => null_mut(),
+                false => self.library.FPDF_LoadCustomDocument(self.access.cast(), self.password.as_deref()),
+            };
+            (*self.access).taken = 0;
+            if fresh.is_null() {
+                return false;
+            }
+            if self.library.FPDF_GetPageCount(fresh) != self.library.FPDF_GetPageCount(self.handle.cast()) {
+                self.library.FPDF_CloseDocument(fresh);
+                return false;
+            }
+            self.unload_pages();
+            if !self.form.is_null() {
+                self.library.FPDFDOC_ExitFormFillEnvironment(self.form.cast());
+                self.form = null_mut();
+            }
+            self.library.FPDF_CloseDocument(self.handle.cast());
+            self.handle = fresh.cast();
+            if !self.form_info.is_null() {
+                self.open_form();
+            }
+        }
+        true
+    }
+
+    /// Whether the document's author lets it be printed. Always so without a
+    /// password, or with the owner's.
+    pub fn may_print(&self) -> bool {
+        const PRINT: c_ulong = 1 << 2;
+        // SAFETY: a valid document.
+        unsafe { self.library.FPDF_GetDocPermissions(self.handle.cast()) & PRINT != 0 }
     }
 
     pub fn page_count(&self) -> usize {
@@ -189,9 +264,13 @@ impl Document {
             .collect()
     }
 
-    /// A page, loaded if it isn't, kept for the next use.
-    pub(super) fn page(&mut self, index: usize) -> anyhow::Result<PageHandle> {
+    /// A page, loaded if it isn't, kept for the next use. `passing`: it isn't
+    /// likely to be used again, so it is the first to go when there are too many.
+    pub(super) fn page(&mut self, index: usize, passing: bool) -> anyhow::Result<PageHandle> {
         if let Some(at) = self.loaded.iter().position(|&(i, _)| i == index) {
+            if passing {
+                return Ok(self.loaded[at].1);
+            }
             let page = self.loaded.remove(at);
             self.loaded.push(page);
             return Ok(page.1);
@@ -202,7 +281,7 @@ impl Document {
             self.close_page(page);
         }
         let page = self.load_page(index)?;
-        self.loaded.push((index, page));
+        self.loaded.insert(if passing { 0 } else { self.loaded.len() }, (index, page));
         Ok(page)
     }
 

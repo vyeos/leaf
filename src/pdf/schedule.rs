@@ -5,6 +5,7 @@ use super::{
     document::Document,
     render::PageTone,
     search::TextIndex,
+    links::PageLink,
     text::PageChar,
     tiles::{PixelRect, Raster, TileKey},
     wake::WakeSignal,
@@ -31,6 +32,8 @@ pub struct Plan {
     /// [`DocRef::id`].
     pub doc: u64,
     pub tone: PageTone,
+    /// The reader is scrolling on, rather than resting or having jumped.
+    pub scrolling: bool,
     /// The parts of pages on screen.
     pub visible: Vec<TileKey>,
     /// Small images of the pages on screen and the next few, to stand in for
@@ -49,7 +52,7 @@ pub enum Done {
     Tile(TileKey, Arc<RenderImage>),
     /// A preview or a thumbnail.
     Thumb(Raster, Arc<RenderImage>),
-    Chars(usize, Arc<[PageChar]>),
+    Chars(usize, Arc<[PageChar]>, Arc<[PageLink]>),
     /// The page can't be drawn or read: asking again won't help.
     Failed(usize),
 }
@@ -104,7 +107,8 @@ pub(super) struct State {
 pub(super) enum Task {
     Job(Job),
     Close(Vec<DocId>),
-    Draw { window: u64, epoch: u64, doc: DocId, tone: PageTone, subject: Subject },
+    /// `passing`: for the sidebar, so the page needn't stay loaded.
+    Draw { window: u64, epoch: u64, doc: DocId, tone: PageTone, subject: Subject, passing: bool },
     Chars { window: u64, epoch: u64, doc: DocId, page: usize },
     Read { doc: DocId, page: usize, index: Arc<TextIndex> },
 }
@@ -181,7 +185,7 @@ impl WindowState {
             plan.ahead.retain(tile);
             plan.previews.retain(image);
             plan.thumbs.retain(image);
-            plan.chars.retain(|p| !ready.iter().any(|d| matches!(d, Done::Chars(page, _) if page == p)));
+            plan.chars.retain(|p| !ready.iter().any(|d| matches!(d, Done::Chars(page, ..) if page == p)));
         }
         let mut stop = false;
         if let Some(flight) = &mut self.in_flight {
@@ -202,9 +206,18 @@ impl WindowState {
             && p.ahead.is_empty())
     }
 
-    fn draw(&mut self, subject: Subject, background: bool) -> Task {
+    /// Whether slow pages should have their next preview before the tiles on
+    /// screen. One for a page on screen stands in for it. Those for the pages
+    /// to come keep a fast scroll from showing blank pages, but after a jump
+    /// they would only keep the reader waiting.
+    fn preview_first(&self) -> bool {
+        let on_screen = |t: &Raster| self.plan.visible.iter().any(|k| k.raster.page == t.page);
+        self.plan.previews.first().is_some_and(|t| self.plan.scrolling || self.plan.visible.is_empty() || on_screen(t))
+    }
+
+    fn draw(&mut self, subject: Subject, background: bool, passing: bool) -> Task {
         self.in_flight = Some(InFlight { subject: subject.clone(), background, cancel: false });
-        Task::Draw { window: self.id, epoch: self.plan.epoch, doc: self.plan.doc, tone: self.plan.tone, subject }
+        Task::Draw { window: self.id, epoch: self.plan.epoch, doc: self.plan.doc, tone: self.plan.tone, subject, passing }
     }
 }
 
@@ -219,13 +232,13 @@ impl State {
             return Some(Task::Close(std::mem::take(&mut self.closing)));
         }
         for w in &mut self.windows {
-            if slow && !w.plan.previews.is_empty() {
+            if slow && w.preview_first() {
                 let subject = Subject::Thumb(w.plan.previews.remove(0));
-                return Some(w.draw(subject, false));
+                return Some(w.draw(subject, false, false));
             }
             if !w.plan.visible.is_empty() {
                 let subject = Subject::take_tiles(&mut w.plan.visible, slow);
-                return Some(w.draw(subject, false));
+                return Some(w.draw(subject, false, false));
             }
         }
         for w in &mut self.windows {
@@ -235,7 +248,7 @@ impl State {
             }
             if !w.plan.previews.is_empty() {
                 let subject = Subject::Thumb(w.plan.previews.remove(0));
-                return Some(w.draw(subject, true));
+                return Some(w.draw(subject, true, false));
             }
         }
         if let Some(job) = self.later.pop_front() {
@@ -253,11 +266,11 @@ impl State {
         for w in &mut self.windows {
             if !w.plan.thumbs.is_empty() {
                 let subject = Subject::Thumb(w.plan.thumbs.remove(0));
-                return Some(w.draw(subject, true));
+                return Some(w.draw(subject, true, true));
             }
             if !w.plan.ahead.is_empty() {
                 let subject = Subject::take_tiles(&mut w.plan.ahead, slow);
-                return Some(w.draw(subject, true));
+                return Some(w.draw(subject, true, false));
             }
         }
         None

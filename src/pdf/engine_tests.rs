@@ -6,6 +6,8 @@ use crate::pdf::{
     fixtures::{self, TestPdf},
 };
 
+static CALM: AtomicBool = AtomicBool::new(false);
+
 fn raster(page: usize) -> Raster {
     Raster { page, w: 1224, h: 3168 }
 }
@@ -55,6 +57,17 @@ fn slow_pages_show_a_preview_then_one_tile_at_a_time() {
     assert_eq!(subject(s.next(true)), Subject::Thumb(thumb(0)));
     assert_eq!(subject(s.next(true)), Subject::Tiles(vec![tiles(0)[0]]));
     assert_eq!(subject(s.next(true)), Subject::Tiles(vec![tiles(0)[1]]));
+}
+
+/// Previews of the pages to come help a scroll that goes on, not a jump.
+#[test]
+fn a_jump_does_not_wait_for_the_pages_after_it() {
+    let plan = |scrolling| Plan { visible: tiles(0)[..1].to_vec(), previews: vec![thumb(1)], scrolling, ..Plan::default() };
+    let (tile, preview) = (Subject::Tiles(tiles(0)[..1].to_vec()), Subject::Thumb(thumb(1)));
+    let mut jumped = state(plan(false));
+    assert_eq!([subject(jumped.next(true)), subject(jumped.next(true))], [tile.clone(), preview.clone()]);
+    let mut scrolling = state(plan(true));
+    assert_eq!([subject(scrolling.next(true)), subject(scrolling.next(true))], [preview, tile]);
 }
 
 #[test]
@@ -144,7 +157,7 @@ fn a_window_gets_what_it_asked_for() {
         assert_eq!(image.unwrap().as_bytes(0).unwrap().len(), key.rect().bytes());
     }
     assert!(done.iter().any(|d| matches!(d, Done::Thumb(r, _) if *r == thumb(1))));
-    assert!(done.iter().any(|d| matches!(d, Done::Chars(0, chars) if chars.len() == 11)));
+    assert!(done.iter().any(|d| matches!(d, Done::Chars(0, chars, _) if chars.len() == 11)));
 }
 
 #[test]
@@ -189,9 +202,60 @@ fn the_outline_and_its_pages() {
 }
 
 #[test]
+fn a_document_opened_afresh_is_the_same() {
+    let pdf = TestPdf::new().text(&["Before", "and after"]).page(&fixtures::busy_page()).bookmark("Two", 1);
+    fixtures::with(pdf, |doc| {
+        let look = |doc: &mut Document| {
+            let pixels = [0, 1].map(|page| {
+                let mut drawing = Drawing::new(doc, raster(page), raster(page).rect(), &CALM, Vec::new(), false).unwrap();
+                while !matches!(drawing.resume().unwrap(), Progress::Done) {}
+                drawing.into_buffer()
+            });
+            (doc.page_text(0).unwrap(), doc.outline().len(), doc.page_sizes(), pixels)
+        };
+        let before = look(doc);
+        assert!(!doc.shed(1 << 30));
+        assert!(doc.shed(0));
+        // Nothing was read since.
+        assert!(!doc.shed(1 << 20));
+        assert!(look(doc) == before);
+    });
+}
+
+#[test]
+fn a_document_whose_file_broke_stays_open() {
+    let file = TestPdf::new().text(&["Still here"]).write();
+    let path = file.0.clone();
+    let doc = engine().open(path.clone(), None).wait().unwrap().unwrap().doc;
+    let read = |doc: &mut Document| doc.page_text(0).unwrap();
+    let before = engine().ask(&doc, read).wait().unwrap();
+    std::fs::write(&path, "not a PDF any more").unwrap();
+    assert_eq!(engine().ask(&doc, |doc| doc.shed(0)).wait(), Some(false));
+    assert_eq!(engine().ask(&doc, read).wait().unwrap(), before);
+}
+
+#[test]
+fn a_thumbnail_does_not_push_out_the_pages_being_read() {
+    let pdf = (0..8).fold(TestPdf::new(), |pdf, i| pdf.text(&[&format!("Page {i}")]));
+    fixtures::with(pdf, |doc| {
+        let loaded = |doc: &Document| doc.loaded.iter().map(|&(i, _)| i).collect::<Vec<_>>();
+        for page in 0..4 {
+            doc.page(page, false).unwrap();
+        }
+        doc.page(5, true).unwrap();
+        doc.page(6, true).unwrap();
+        assert_eq!(loaded(doc), [6, 1, 2, 3]);
+        // Drawing one of them for the sidebar doesn't count as reading it.
+        doc.page(1, true).unwrap();
+        doc.page(2, false).unwrap();
+        assert_eq!(loaded(doc), [6, 1, 3, 2]);
+    });
+}
+
+#[test]
 fn characters_and_text_agree() {
     fixtures::with(TestPdf::new().text(&["Two lines", "of text"]), |doc| {
-        let chars = doc.page_chars(0).unwrap();
+        let chars = doc.page_words(0).unwrap().0;
         let text: String = chars.iter().map(|c| c.ch).collect();
         assert_eq!(text, doc.page_text(0).unwrap());
         assert_eq!(text.split_whitespace().collect::<Vec<_>>(), ["Two", "lines", "of", "text"]);
@@ -209,7 +273,7 @@ fn characters_on_a_turned_and_cropped_page() {
     let pdf = TestPdf::new().text(&["Turned"]).turned(90, [50, 100, 450, 750]);
     fixtures::with(pdf, |doc| {
         assert_eq!(doc.page_sizes(), [PageSize { width_pts: 650., height_pts: 400. }]);
-        let chars = doc.page_chars(0).unwrap();
+        let chars = doc.page_words(0).unwrap().0;
         let (first, second) = (chars[0].rect, chars[1].rect);
         assert!((first.top - 22. / 400.).abs() < 0.01, "{first:?}");
         assert!(first.left < 620. / 650. && 620. / 650. < first.left + first.width, "{first:?}");

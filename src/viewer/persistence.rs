@@ -7,6 +7,23 @@ use crate::settings::{DocState, SavedZoom, Settings};
 use gpui::*;
 use std::time::Duration;
 
+/// Saves what [`PdfViewer::save_soon`] was still waiting to when a window
+/// closes, and at the end.
+pub fn save_when_closing(cx: &mut App) {
+    cx.on_window_closed(|cx, _| save_now(cx)).detach();
+    cx.on_app_quit(|cx| {
+        cx.global::<Settings>().save();
+        async {}
+    })
+    .detach();
+}
+
+/// Writes the settings, off the UI thread.
+fn save_now(cx: &App) {
+    let settings = cx.global::<Settings>().clone();
+    cx.background_executor().spawn(async move { settings.save() }).detach();
+}
+
 impl PdfViewer {
     /// Copies the open document's page and zoom into the settings.
     pub(crate) fn remember_doc_state(&self, cx: &mut App) {
@@ -37,10 +54,7 @@ impl PdfViewer {
             cx.background_executor()
                 .timer(Duration::from_millis(700))
                 .await;
-            _ = this.update(cx, |_, cx| {
-                let settings = cx.global::<Settings>().clone();
-                cx.background_executor().spawn(async move { settings.save() }).detach();
-            });
+            _ = this.update(cx, |_, cx| save_now(cx));
         }));
     }
 }

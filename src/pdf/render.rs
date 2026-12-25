@@ -139,15 +139,17 @@ pub struct Drawing {
 }
 
 impl Drawing {
-    /// Sets up to draw `area` of a page. `pixels` is a buffer to reuse.
+    /// Sets up to draw `area` of a page. `pixels` is a buffer to reuse;
+    /// `passing` is for [`Document::page`].
     pub fn new(
         doc: &mut Document,
         raster: Raster,
         area: PixelRect,
         poke: &'static AtomicBool,
         mut pixels: Vec<u8>,
+        passing: bool,
     ) -> anyhow::Result<Self> {
-        let page = doc.page(raster.page)?;
+        let page = doc.page(raster.page, passing)?;
         pixels.resize(area.bytes(), 0);
         let (w, h) = (area.width(), area.height());
         // SAFETY: a buffer of exactly this size and stride, which outlives
@@ -259,6 +261,19 @@ impl Drawing {
     }
 }
 
+impl Document {
+    /// Part of a page as RGBA pixels, in the document's own colors. Not while a
+    /// page is being drawn (so through [`super::Engine::ask_later`]).
+    pub fn area_pixels(&mut self, raster: Raster, area: PixelRect) -> anyhow::Result<Vec<u8>> {
+        static CALM: AtomicBool = AtomicBool::new(false);
+        let mut drawing = Drawing::new(self, raster, area, &CALM, Vec::new(), true)?;
+        while drawing.resume()? == Progress::Paused {}
+        let mut pixels = drawing.into_buffer();
+        pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px.swap(0, 2));
+        Ok(pixels)
+    }
+}
+
 impl Drop for Drawing {
     fn drop(&mut self) {
         self.close();
@@ -274,7 +289,7 @@ mod tests {
     static POKED: AtomicBool = AtomicBool::new(true);
 
     fn draw(doc: &mut Document, raster: Raster, area: PixelRect, poke: &'static AtomicBool) -> (Vec<u8>, usize) {
-        let mut drawing = Drawing::new(doc, raster, area, poke, Vec::new()).unwrap();
+        let mut drawing = Drawing::new(doc, raster, area, poke, Vec::new(), false).unwrap();
         let mut steps = 1;
         while drawing.resume().unwrap() == Progress::Paused {
             steps += 1;
@@ -292,10 +307,22 @@ mod tests {
     }
 
     #[test]
+    fn an_area_is_that_part_of_the_page() {
+        // Red on the left half, blue on the right.
+        fixtures::with(TestPdf::new().page("1 0 0 rg 0 0 306 792 re f 0 0 1 rg 306 0 306 792 re f"), |doc| {
+            let raster = Raster { page: 0, w: 612, h: 792 };
+            let pixels = doc.area_pixels(raster, PixelRect { x0: 300, y0: 10, x1: 312, y1: 12 }).unwrap();
+            assert_eq!(pixels.len(), 12 * 2 * 4);
+            assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+            assert_eq!(&pixels[pixels.len() - 4..], &[0, 0, 255, 255]);
+        });
+    }
+
+    #[test]
     fn tiles_are_the_page_cut_up() {
         fixtures::with(TestPdf::new().page(&fixtures::busy_page()), |doc| {
             let raster = Raster { page: 0, w: 2448, h: 3168 };
-            let mut whole = Drawing::new(doc, raster, raster.rect(), &CALM, Vec::new()).unwrap();
+            let mut whole = Drawing::new(doc, raster, raster.rect(), &CALM, Vec::new(), false).unwrap();
             whole.resume().unwrap();
             for key in raster.tiles_in(raster.rect()) {
                 let (tile, _) = draw(doc, raster, key.rect(), &CALM);

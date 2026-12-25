@@ -4,7 +4,9 @@
 
 use gpui::{prelude::*, *};
 
+use super::list_stop::step;
 use super::text::{Face, cut_to_width, text_width};
+use crate::family::focus::control;
 use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, path_tip, popover, tip};
 use crate::family::panel::update_button;
 use crate::theme::{self, r};
@@ -162,8 +164,23 @@ impl PdfViewer {
             }))
             .child(icon("close", 12., theme::text_muted()));
 
-        let tab = div()
-            .id(("tab", id))
+        let count = self.tabs.len();
+        let tab = div().id(("tab", id));
+        let tab = if index == self.tab_stop.at.unwrap_or(self.active_tab).min(count - 1) {
+            control(tab, |s| s.border_2().border_color(theme::accent()).pl(px(9.)).pr(px(3.)))
+                .track_focus(&self.tab_stop.focus)
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                    if let Some(to) = step(&event.keystroke, index, count, true) {
+                        cx.stop_propagation();
+                        this.tab_stop.at = Some(to);
+                        this.tabs_scroll.scroll_to_item(to);
+                        cx.notify();
+                    }
+                }))
+        } else {
+            tab
+        };
+        let tab = tab
             .group(group)
             .relative()
             .flex_none()

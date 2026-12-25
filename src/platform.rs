@@ -19,7 +19,7 @@ const ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png")
 
 /// Sets up Quit, and on macOS the menu bar and the Dock icon.
 pub fn init(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| crate::family::quit::quit(cx));
     // Being handled is all it is for.
     cx.on_action(|_: &HideCursor, _| ());
     cx.bind_keys([

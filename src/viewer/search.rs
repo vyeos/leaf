@@ -250,6 +250,10 @@ impl PdfViewer {
             return;
         }
         self.search.target = None;
+        self.going_to_result(window, cx, |this, window, cx| this.scroll_to_result(page, k, window, cx));
+    }
+
+    fn scroll_to_result(&mut self, page: usize, k: usize, window: &mut Window, cx: &mut Context<Self>) {
         if page != self.current_page || self.view_mode == ViewMode::SinglePage {
             self.current_page = page;
             self.sync_page_input(window, cx);

@@ -30,7 +30,9 @@ actions!(
         NextTab,
         PrevTab,
         Find,
+        Print,
         CopySelection,
+        CopyArea,
         ZoomIn,
         ZoomOut,
         ActualSize,
@@ -41,6 +43,8 @@ actions!(
         NextPage,
         FirstPage,
         LastPage,
+        Back,
+        Forward,
         ScrollUp,
         ScrollDown,
         ScreenUp,
@@ -66,7 +70,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-pagedown", NextTab, viewer),
         KeyBinding::new("ctrl-pageup", PrevTab, viewer),
         KeyBinding::new(secondary!("f"), Find, viewer),
+        KeyBinding::new(secondary!("p"), Print, viewer),
         KeyBinding::new(secondary!("c"), CopySelection, viewer),
+        KeyBinding::new(secondary!("shift-c"), CopyArea, viewer),
         KeyBinding::new(secondary!("="), ZoomIn, viewer),
         KeyBinding::new(secondary!("-"), ZoomOut, viewer),
         KeyBinding::new(secondary!("0"), FitPage, viewer),
@@ -74,10 +80,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("2"), FitWidth, viewer),
         KeyBinding::new(secondary!("g"), GoToPage, viewer),
         KeyBinding::new(secondary!("b"), ToggleSidebar, viewer),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-[" } else { "alt-left" }, Back, viewer),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-]" } else { "alt-right" }, Forward, viewer),
         KeyBinding::new("f11", ToggleFullscreen, viewer),
-        KeyBinding::new(secondary!(","), ToggleSettings, viewer),
-        KeyBinding::new("escape", Escape, viewer),
-        KeyBinding::new("escape", Escape, Some("Dialog")),
+        KeyBinding::new(secondary!(","), ToggleSettings, Some("Viewer || Settings")),
+        KeyBinding::new("escape", Escape, Some("Viewer || Settings || Dialog")),
         KeyBinding::new("left", PrevPage, reader),
         KeyBinding::new("pageup", PrevPage, reader),
         KeyBinding::new("right", NextPage, reader),
@@ -91,8 +98,8 @@ pub fn bind_keys(cx: &mut App) {
         // Mac keyboards have no Home / End.
         KeyBinding::new(secondary!("up"), FirstPage, reader),
         KeyBinding::new(secondary!("down"), LastPage, reader),
-        KeyBinding::new("shift-/", ToggleHelp, reader),
-        KeyBinding::new("?", ToggleHelp, reader),
+        KeyBinding::new("shift-/", ToggleHelp, Some("Reader || Settings")),
+        KeyBinding::new("?", ToggleHelp, Some("Reader || Settings")),
         KeyBinding::new("f", ToggleFullscreen, reader),
     ]);
     // Mac tab keys: Cmd Tab is the system's app switcher.
@@ -113,9 +120,11 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Document",
         &[
             ("Ctrl O", "Open a PDF"),
+            ("Ctrl P", "Print"),
             ("Ctrl F", "Find in document"),
             ("Enter / Shift Enter", "Next / previous result"),
             ("Ctrl C", "Copy selected text"),
+            ("Ctrl Shift C", "Copy an area as an image"),
             ("Esc", "Close / clear selection"),
         ],
     ),
@@ -123,7 +132,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Tabs",
         &[
             ("Ctrl Tab / Ctrl Shift Tab", "Next / previous tab"),
-            ("Ctrl T", "Open a PDF in a new tab"),
+            ("Ctrl T", "New tab"),
             ("Ctrl W", "Close the tab"),
             ("Ctrl N", "New window"),
             ("Drag a tab", "Reorder, or move to a window"),
@@ -138,6 +147,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Space / Shift Space", "Scroll a screen down / up"),
             ("Home / End", "First / last page"),
             ("Ctrl G", "Go to page"),
+            ("Alt Left / Alt Right", "Back / forward after a jump"),
         ],
     ),
     (
@@ -152,6 +162,7 @@ pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("F / F11", "Full screen"),
             ("?", "Shortcuts"),
             ("Ctrl ,", "Settings"),
+            ("Tab", "Go through the controls"),
         ],
     ),
 ];
@@ -167,6 +178,8 @@ pub fn keys(label: &str) -> String {
         // Cmd Tab is the system's app switcher.
         .replace("Ctrl Tab / Ctrl Shift Tab", "Cmd Shift ] / Cmd Shift [")
         .replace("Ctrl wheel", "Cmd scroll")
+        .replace("Alt Left", "Cmd [")
+        .replace("Alt Right", "Cmd ]")
         .replace("Home / End", "Cmd Up / Cmd Down")
         .replace("Ctrl ", "Cmd ")
         .replace("Enter", "Return")
@@ -183,22 +196,27 @@ pub fn shortcuts() -> Shortcuts {
 const ARROW_SCROLL: f32 = 64.0;
 
 impl PdfViewer {
-    /// True while a dialog (not Settings) is open:
-    /// keys other than Esc are not for the viewer then.
+    /// True while a dialog (not Settings) is open.
     pub(crate) fn dialog_open(&self) -> bool {
         self.overlay.as_ref().is_some_and(|o| *o != Overlay::Settings)
     }
 
-    /// The root's key context: `Viewer`, or `Dialog` while a dialog is open.
-    pub(crate) fn root_key_context(&self) -> &'static str {
-        if self.dialog_open() { "Dialog" } else { "Viewer" }
+    /// The root's key context: `Viewer`, but `Dialog` or `Settings` while one is
+    /// open, so that no key acts on the document behind it. Letters typed into
+    /// the search in Settings aren't shortcuts either.
+    pub(crate) fn root_key_context(&self, cx: &App) -> &'static str {
+        match self.overlay {
+            None => "Viewer",
+            Some(Overlay::Settings) if self.family.read(cx).typing() => "Searching",
+            Some(Overlay::Settings) => "Settings",
+            Some(_) => "Dialog",
+        }
     }
 
     /// Hooks every action up to the element carrying the root key context.
     pub(crate) fn on_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
-            // The tab row's + button.
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
             .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
                 crate::open_window(None, None, cx).detach();
             }))
@@ -210,11 +228,13 @@ impl PdfViewer {
                     this.open_find(window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &Print, window, cx| this.print(window, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| {
                 if this.has_selection() {
                     this.copy_selection(window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &CopyArea, window, cx| this.pick_area(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_step(1, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_step(-1, cx)))
             .on_action(cx.listener(|this, _: &ActualSize, _, cx| this.set_zoom_mode(ZoomMode::Custom(1.0), cx)))
@@ -227,10 +247,21 @@ impl PdfViewer {
             }))
             .on_action(cx.listener(|this, _: &PrevPage, window, cx| this.change_page(-1, window, cx)))
             .on_action(cx.listener(|this, _: &NextPage, window, cx| this.change_page(1, window, cx)))
-            .on_action(cx.listener(|this, _: &FirstPage, window, cx| this.jump_to_page(0, window, cx)))
+            .on_action(cx.listener(|this, _: &FirstPage, window, cx| this.go_to_page(0, window, cx)))
             .on_action(cx.listener(|this, _: &LastPage, window, cx| {
-                this.jump_to_page(this.page_count().saturating_sub(1), window, cx)
+                this.go_to_page(this.page_count().saturating_sub(1), window, cx)
             }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| this.step_history(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Forward, window, cx| this.step_history(true, window, cx)))
+            // The buttons at the side of some mice.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| this.step_history(false, window, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| this.step_history(true, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ScrollUp, window, cx| this.scroll_by(-ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScrollDown, window, cx| this.scroll_by(ARROW_SCROLL, window, cx)))
             .on_action(cx.listener(|this, _: &ScreenUp, window, cx| {
@@ -247,13 +278,15 @@ impl PdfViewer {
     }
 
     /// Esc closes or clears the topmost thing: a menu, then a dialog or
-    /// Settings, then an edit in the page box, the find bar, the
+    /// Settings, then choosing an area, an edit in the page box, the find bar, the
     /// text selection, and last full screen.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_menu.is_some() {
             self.close_menu(cx);
         } else if self.overlay.is_some() {
             self.close_overlay(window, cx);
+        } else if self.picking_area() {
+            self.stop_picking(cx);
         } else if self.page_input.read(cx).is_focused(window) {
             self.reset_page_input(window, cx);
             self.focus_handle.focus(window, cx);
@@ -301,7 +334,7 @@ impl PdfViewer {
                 match raw.parse::<usize>() {
                     Ok(n) if count > 0 => {
                         self.focus_handle.focus(window, cx);
-                        self.jump_to_page(n.clamp(1, count) - 1, window, cx);
+                        self.go_to_page(n.clamp(1, count) - 1, window, cx);
                         // Show the clamped value even if the page didn't change.
                         self.reset_page_input(window, cx);
                     }

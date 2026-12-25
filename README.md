@@ -14,18 +14,22 @@ Runs on Windows, macOS and Linux.
 | Feature | Details |
 | --- | --- |
 | Open | Native file picker, drag and drop, `leaf file.pdf`, recent files when nothing is open |
-| Tabs | Each file opens in a tab, as in a browser: opening a PDF while Leaf runs adds a tab to its front window (Ctrl T opens one, Ctrl Tab switches, Ctrl W closes). Drag a tab along the row to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
-| Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar |
+| Tabs | Each file opens in a tab, as in a browser: opening a PDF while Leaf runs adds a tab to its front window (Ctrl T opens an empty one with the recent files, Ctrl Tab switches, Ctrl W closes). Drag a tab along the row to reorder it, onto another Leaf window to move it there, or out of the window to give it its own. Ctrl N opens a new window |
+| Navigation | Page box (Ctrl G), previous/next, Home/End, thumbnails and outline sidebar. Back and forward after any jump (Alt Left / Alt Right, or the mouse's side buttons) |
+| Links | Links in the document and web addresses in its text; the corner shows where one leads. Web and mail links open in your browser and mail app; links that would start a program or open a file do nothing |
 | Zoom | Ctrl = / Ctrl - to zoom, fit page (Ctrl 0), actual size (Ctrl 1), fit width (Ctrl 2), presets, Ctrl + wheel at the pointer |
 | Find | Ctrl F find bar with result count, match case, highlights and per-page counts on the thumbnails |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
+| Copy as image | `Ctrl Shift C`, then drag a box around a diagram, a table or an equation: it is copied as a sharp image, in the document's own colors, to paste anywhere |
+| Right click | Copy the selection, the page's text, an area as an image or a link; back and forward; zoom; print |
+| Print | Ctrl P, with the system's own dialog: printer, pages and copies. On Linux desktops without one, Leaf shows a small one of its own and prints through CUPS |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones; full screen with `F` or `F11` (`Esc` leaves it) |
 | Shortcuts | Press `?` in the app for the full list |
-| Look | Dark or light, the accent, the fonts, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any color and text size |
+| Look | Dark or light, the accent, the fonts, the text size, the corners, and the controls as floating islands or one bar (`Ctrl ,`), for Still, Reel and Leaf together or just this one. One [theme file](docs/DESIGN.md#the-theme-file) holds it all, with any other color |
 | Updates | Looks for a new release when it starts and every six hours, downloads it in the background, and installs it when you click **Update** in the title bar. Can be turned off in Settings |
 
 On macOS, Ctrl is Cmd throughout. First/last page
-is Cmd Up / Cmd Down, and Cmd Q quits. Full screen, zoom, shortcuts and
+is Cmd Up / Cmd Down, back and forward are Cmd [ and Cmd ], and Cmd Q quits. Full screen, zoom, shortcuts and
 Settings use the same keys in Still, Reel and Leaf.
 
 | Find, outline and dark pages | Welcome page |

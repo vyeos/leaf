@@ -182,17 +182,28 @@ impl Layout {
 
     /// Slots that intersect `[top, bottom]`, plus `buffer` rows either side.
     pub fn visible(&self, top: f32, bottom: f32, buffer: usize) -> &[PageSlot] {
-        let first = self.slots.partition_point(|s| s.y + s.h < top);
         let last = self.slots.partition_point(|s| s.y <= bottom);
+        // From the row at `top` on, less what ends above it. Two pages side by
+        // side can end apart, so where pages end isn't in order.
+        let row = self.row_at(top).min(last);
+        let first = row + self.slots[row..last].iter().take_while(|s| s.y + s.h < top).count();
         let first = first.saturating_sub(buffer * 2);
         let last = (last + buffer * 2).min(self.slots.len());
         &self.slots[first.min(last)..last]
     }
 
-    /// The page that owns the given content y (the last page starting above it).
-    pub fn page_at(&self, y: f32) -> Option<usize> {
-        let idx = self.slots.partition_point(|s| s.y <= y);
-        self.slots.get(idx.saturating_sub(1)).map(|s| s.index)
+    /// Where the last row starting above the given content y begins in `slots`.
+    fn row_at(&self, y: f32) -> usize {
+        let last = self.slots.partition_point(|s| s.y <= y).saturating_sub(1);
+        self.slots.get(last).map_or(0, |last| self.slots.partition_point(|s| s.y < last.y))
+    }
+
+    /// The page that owns the given content y: the first page of the last row
+    /// starting above it, or `current` if it is in that row too.
+    pub fn page_at(&self, y: f32, current: usize) -> Option<usize> {
+        let first = self.slots.get(self.row_at(y))?;
+        let beside = self.slot(current).is_some_and(|s| s.y == first.y);
+        Some(if beside { current } else { first.index })
     }
 }
 
@@ -346,7 +357,7 @@ mod tests {
         let w = 600.0 * PX_PER_PT;
         assert!((l.slots[0].x - (2000.0 - w) / 2.0).abs() < 0.01);
         assert!((l.slots[1].y - (PAGE_PADDING + 800.0 * PX_PER_PT + PAGE_GAP)).abs() < 0.01);
-        assert_eq!(l.page_at(l.slots[1].y + 5.0), Some(1));
+        assert_eq!(l.page_at(l.slots[1].y + 5.0, 0), Some(1));
     }
 
     #[test]
@@ -355,6 +366,35 @@ mod tests {
         assert_eq!(l.slots[0].y, l.slots[1].y);
         assert!(l.slots[1].x > l.slots[0].x);
         assert!(l.slots[2].y > l.slots[0].y);
+    }
+
+    #[test]
+    fn a_spread_is_at_its_left_page() {
+        let l = Layout::compute(&sizes(6), 1.0, ViewMode::TwoPage, 0, 1980.0, PAGE_PADDING);
+        assert_eq!(l.page_at(0.0, 0), Some(0));
+        assert_eq!(l.page_at(200.0, 0), Some(0));
+        let second = l.slots[2].y + 5.0;
+        assert_eq!(l.page_at(second, 0), Some(2));
+        assert_eq!(l.page_at(second, 5), Some(2));
+        // Gone to by its number, the right page stays the current one.
+        assert_eq!(l.page_at(second, 3), Some(3));
+    }
+
+    #[test]
+    fn a_page_beside_a_shorter_one_is_seen() {
+        let mut pages = sizes(4);
+        pages[1].height_pts = 300.0;
+        let l = Layout::compute(&pages, 1.0, ViewMode::TwoPage, 0, 1980.0, PAGE_PADDING);
+        let seen = |top: f32, bottom: f32| l.visible(top, bottom, 0).iter().map(|s| s.index).collect::<Vec<_>>();
+        // Below the end of the short right page, and the other way around.
+        let below_short = PAGE_PADDING + 300.0 * PX_PER_PT + 50.0;
+        assert!(seen(below_short, below_short + 100.0).contains(&0));
+        assert_eq!(seen(below_short, below_short + 2000.0).last(), Some(&3));
+        pages.swap(0, 1);
+        let l = Layout::compute(&pages, 1.0, ViewMode::TwoPage, 0, 1980.0, PAGE_PADDING);
+        let seen: Vec<_> = l.visible(below_short, below_short + 100.0, 0).iter().map(|s| s.index).collect();
+        assert_eq!(seen, [1]);
+        assert!(Layout::default().visible(0.0, 100.0, 1).is_empty());
     }
 
     #[test]

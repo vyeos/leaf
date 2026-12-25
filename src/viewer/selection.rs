@@ -44,7 +44,7 @@ impl PdfViewer {
     }
 
     /// Converts a window position to a page-relative point (0..1, clamped).
-    fn point_on_page(&self, page_index: usize, position: Point<Pixels>) -> Option<(f32, f32)> {
+    pub(super) fn point_on_page(&self, page_index: usize, position: Point<Pixels>) -> Option<(f32, f32)> {
         let slot = self.layout().slot(page_index).copied()?;
         let bounds = self.scroll_handle.bounds();
         let (sx, sy) = self.scroll_position();
@@ -211,10 +211,14 @@ impl PdfViewer {
     }
 
     pub(crate) fn copy_page_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.copy_text_of(self.current_page, cx);
+    }
+
+    /// Copies all the text of a page.
+    pub(crate) fn copy_text_of(&mut self, page: usize, cx: &mut Context<Self>) {
         let Some(doc) = &self.doc else {
             return;
         };
-        let page = self.current_page;
         let text = engine().ask(&doc.handle, move |doc| doc.page_text(page).unwrap_or_default());
         cx.spawn(async move |this, cx| {
             let Some(text) = text.get().await else { return };

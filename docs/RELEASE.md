@@ -98,15 +98,23 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
 - Find: results, Enter and Shift Enter, match case, the thumbnail badges.
 - Select text by dragging, double- and triple-clicking; copy it; copy page
   text.
+- Copy an area as an image, by the key and from both menus, on a dark page too;
+  paste it into another program. Esc before and during the drag.
 - Light, dark and sepia pages; continuous, single and two-page views; every
   zoom mode, Ctrl + wheel, and the menus.
+- Links: one to another page and one to the web, the pointer and the note in
+  the corner over each; back and forward after a link, the outline, a find
+  result and the page box.
+- Print: all pages, a range, two copies, and Cancel; a landscape page; a
+  document that doesn't allow printing. On Linux, on GNOME or KDE and on a
+  desktop without a print portal.
 - A password-protected PDF (wrong password, then the right one) and a
   damaged file.
 - The keyboard: `?`, the arrows, Space, Home / End, Ctrl G, Ctrl = / Ctrl -,
   Ctrl 0 / 1 / 2, F / F11, Esc (also leaving full screen), and typing
   in the find and page boxes.
 - Tabs: open several files (opening one already open switches to it),
-  Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,
+  Ctrl T, Ctrl Tab / Ctrl Shift Tab, Ctrl W, middle click; drag a tab to reorder it,
   onto another Leaf window and out of the window; Ctrl N; `leaf a.pdf b.pdf`.
 - The title bar: drag, double-click to maximize, the caption buttons (and on
   Windows, Snap layouts on hover over maximize); full screen.
@@ -223,11 +231,18 @@ The apps update themselves from these releases (`src/family/update.rs`):
    installed (the setup exe, the Windows zip, the dmg or the Linux
    tar.gz) and checks it against the release's `SHA256SUMS`, which the
    release job writes. A release without that file can't be installed by
-   the app.
-3. The title bar then shows **Update to x.y.z**. Clicking it hands over:
-   on Windows, the setup exe runs silently with `/RELAUNCH=1` (the
-   installer's `[Run]` section starts the app again); the zip, the `.app`
-   bundle and install.sh's copy are swapped in place and restarted.
+   the app. The download is in a folder only this user can get into.
+3. The title bar then shows **Update to x.y.z**. Clicking it checks the
+   download once more and asks every window whether the app may leave
+   (unsaved edits, an export still running). Then it hands over: on Windows,
+   the setup exe runs silently with `/RELAUNCH=1` (the installer's `[Run]`
+   section starts the app again); the zip, the `.app` bundle and
+   install.sh's copy are swapped in place, all or nothing, and restarted.
+   PDFium is replaced along with Leaf when the release has another one.
+
+The checksums come from the same release as the files. They catch a broken
+or changed download, not a release someone else published: that takes a
+signature, made with a key only the owner has.
 
 Copies a package manager installed (.deb, .rpm) and development builds only
 announce a release, with a link to its page. Settings has a switch to turn

@@ -14,6 +14,8 @@ pub struct TestPdf {
     /// More entries for every page's dictionary.
     page_extra: String,
     bookmarks: Vec<(String, usize)>,
+    /// Each on a page, as its dictionary.
+    links: Vec<(usize, String)>,
 }
 
 impl TestPdf {
@@ -45,6 +47,14 @@ impl TestPdf {
         self
     }
 
+    /// Makes part of a page a link. `leads` are the entries that say where to,
+    /// with `PAGE1` for the second page.
+    pub fn link(mut self, page: usize, rect: [u32; 4], leads: &str) -> Self {
+        let [a, b, c, d] = rect;
+        self.links.push((page, format!("<< /Type /Annot /Subtype /Link /Rect [{a} {b} {c} {d}] {leads} >>")));
+        self
+    }
+
     fn bytes(&self) -> Vec<u8> {
         // Objects 1 to 4, then two for each page, then the bookmarks.
         let n = self.pages.len();
@@ -61,9 +71,11 @@ impl TestPdf {
             },
         ];
         for (i, content) in self.pages.iter().enumerate() {
+            let links: String = self.links.iter().filter(|(page, _)| *page == i).map(|(_, link)| link.as_str()).collect();
+            let links = (0..n).rev().fold(links, |links, k| links.replace(&format!("PAGE{k}"), &format!("{} 0 R", page_id(k))));
             objects.push(format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R \
-                 /Resources << /Font << /F1 3 0 R >> >> {} >>",
+                 /Resources << /Font << /F1 3 0 R >> >> /Annots [{links}] {} >>",
                 page_id(i) + 1,
                 self.page_extra
             ));

@@ -1,7 +1,7 @@
 //! Opening documents (including password-protected ones), the reading tone,
-//! view mode, save-a-copy and document properties.
+//! view mode and document properties.
 
-use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode, tabs::Tab};
+use super::{OpenDocument, Overlay, PdfViewer, ViewMode, ZoomMode, history::History, tabs::Tab};
 use crate::{
     pdf::{DocRef, OpenError, OpenResult, PageTone, Reply, engine},
     settings::{SavedZoom, Settings},
@@ -20,7 +20,7 @@ const SLOW_OPENING: Duration = Duration::from_millis(250);
 /// panics when asked for a display handle (`unimplemented!()` in gpui 0.2),
 /// which rfd's `set_parent` always does, so on Windows answer that one with
 /// the platform's only display handle and pass the rest through.
-struct DialogParent<'a>(&'a Window);
+pub(super) struct DialogParent<'a>(pub(super) &'a Window);
 
 impl HasWindowHandle for DialogParent<'_> {
     fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
@@ -85,7 +85,7 @@ impl PdfViewer {
     ) {
         if let Some(index) = self.tab_index_of(&path) {
             self.overlay = None;
-            self.switch_tab(index, window, cx);
+            self.switch_to_open_file(index, window, cx);
             return;
         }
         self.wait_for(Opening::start(path, password), window, cx);
@@ -146,7 +146,7 @@ impl PdfViewer {
         };
         // Asked for twice before it was there.
         if let Some(index) = self.tab_index_of(&path) {
-            self.switch_tab(index, window, cx);
+            self.switch_to_open_file(index, window, cx);
             return;
         }
         let page_sizes = opened.page_sizes;
@@ -190,6 +190,7 @@ impl PdfViewer {
         self.selection = None;
         self.press = None;
         self.is_selecting = false;
+        self.area = Default::default();
 
         // Restore page and zoom, or pick a sensible default: slides fit the
         // whole page, portrait documents fit the width.
@@ -205,6 +206,7 @@ impl PdfViewer {
         if let ZoomMode::Custom(z) = self.zoom_mode {
             self.zoom = z;
         }
+        self.history = History::default();
         self.pending_jump = Some(self.current_page);
         self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.thumb_scroll_handle.set_offset(point(px(0.0), px(0.0)));
@@ -253,10 +255,10 @@ impl PdfViewer {
     /// A file that wouldn't open: over an open document, an on-screen message;
     /// with nothing open, the error state in place of the welcome page.
     fn report_open_error(&mut self, path: &std::path::Path, message: String, cx: &mut Context<Self>) {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         if self.has_document() {
-            self.show_error(message, cx);
+            self.show_error(format!("Can't open {name}. {message}"), cx);
         } else {
-            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             self.open_error = Some((name, message));
             cx.notify();
         }
@@ -315,39 +317,6 @@ impl PdfViewer {
         self.sync_page_input(window, cx);
         self.save_soon(cx);
         cx.notify();
-    }
-
-    pub(crate) fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = &self.doc else {
-            return;
-        };
-        let source = doc.path.clone();
-        // Async for the same reason as `open_dialog`.
-        let mut dialog = rfd::AsyncFileDialog::new()
-            .add_filter("PDF documents", &["pdf"])
-            .set_file_name(doc.file_name())
-            .set_parent(&DialogParent(window));
-        if let Some(dir) = source.parent() {
-            dialog = dialog.set_directory(dir);
-        }
-        let picked = dialog.save_file();
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(file) = picked.await else {
-                return;
-            };
-            let target = file.path().to_path_buf();
-            if target == source {
-                return;
-            }
-            let to = target.clone();
-            let result = cx.background_executor().spawn(async move { std::fs::copy(&source, &to) }).await;
-            this.update(cx, |this, cx| match result {
-                Ok(_) => this.show_osd(format!("Saved a copy to {}", target.display()), cx),
-                Err(err) => this.show_error(format!("Could not save the copy: {err}"), cx),
-            })
-            .ok();
-        })
-        .detach();
     }
 
     pub(crate) fn show_properties(&mut self, cx: &mut Context<Self>) {

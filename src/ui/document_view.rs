@@ -71,7 +71,7 @@ impl PdfViewer {
         let pages_area = div()
             .id("reader")
             .track_focus(&self.focus_handle)
-            .when(!self.dialog_open(), |d| d.key_context("Reader"))
+            .when(self.overlay.is_none(), |d| d.key_context("Reader"))
             .relative()
             .flex_1()
             .min_h_0()
@@ -82,7 +82,19 @@ impl PdfViewer {
                     .size_full()
                     .overflow_scroll()
                     .track_scroll(&self.scroll_handle)
+                    .on_hover(cx.listener(|this, over, window, cx| {
+                        this.pointer_on_pages = *over;
+                        if this.find_hovered_link(window.mouse_position()) {
+                            cx.notify();
+                        }
+                    }))
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            this.show_page_menu(event.position, window, cx);
+                        }),
+                    )
                     .child(content),
             )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
@@ -135,6 +147,7 @@ impl PdfViewer {
 
         let selection = self.selection_rects(i);
         let matches = self.results_on(i);
+        let on_link = self.hovered_link.as_ref().is_some_and(|(page, _)| *page == i);
 
         div()
             .id(("page", i))
@@ -161,11 +174,20 @@ impl PdfViewer {
                     inset: false,
                 },
             ])
-            .cursor(CursorStyle::IBeam)
+            .cursor(match () {
+                _ if self.picking_area() => CursorStyle::Crosshair,
+                _ if on_link => CursorStyle::PointingHand,
+                _ => CursorStyle::IBeam,
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     this.focus_handle.focus(window, cx);
+                    if this.picking_area() {
+                        this.begin_area(i, event.position, cx);
+                        return cx.stop_propagation();
+                    }
+                    this.pressed_link = this.link_at(event.position).filter(|_| event.click_count == 1).map(|l| (l, event.position));
                     this.begin_selection(i, event.position, event.click_count, cx);
                     cx.stop_propagation();
                 }),
@@ -176,21 +198,13 @@ impl PdfViewer {
                 true if blank => page.child(page_skeleton(i, w, skeleton)),
                 true => page,
             })
-            .children(
-                matches
-                    .into_iter()
-                    .map(move |(r, active)| {
-                        overlay_rect(r, w, h, if active { theme::match_active(dark_paper) } else { theme::match_bg() })
-                            .when(active, |el| {
-                                el.border_1().border_color(theme::match_active_edge(dark_paper))
-                            })
-                    }),
-            )
+            .when(!matches.is_empty(), |page| page.child(paint_matches(matches, dark_paper)))
             .children(
                 selection
                     .into_iter()
                     .map(move |r| overlay_rect(r, w, h, theme::selection())),
             )
+            .children(self.area_on(i).map(|r| area_box(r, w, h)))
             .into_any_element()
     }
 }
@@ -333,13 +347,52 @@ fn page_skeleton(i: usize, page_w: f32, fill: Hsla) -> impl IntoElement {
         )
 }
 
-fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {
+/// The find results on a page, in one element however many there are: a common
+/// letter can be found thousands of times.
+fn paint_matches(matches: Vec<(NormRect, bool)>, dark_paper: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |page, _, window, _| {
+            let (w, h) = (f32::from(page.size.width), f32::from(page.size.height));
+            let on_screen = window.content_mask().bounds;
+            for &(rect, active) in &matches {
+                let on_page = overlay_bounds(rect, w, h);
+                let bounds = Bounds::new(page.origin + on_page.origin, on_page.size);
+                if !bounds.intersects(&on_screen) {
+                    continue;
+                }
+                let (fill, border) =
+                    if active { (theme::match_active(dark_paper), 1.) } else { (theme::match_bg(), 0.) };
+                let edge = theme::match_active_edge(dark_paper);
+                window.paint_quad(quad(bounds, px(2.), fill, px(border), edge, BorderStyle::default()));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The box around what is to be copied: exactly that, so it can be judged by.
+fn area_box(rect: NormRect, page_w: f32, page_h: f32) -> Div {
     div()
         .absolute()
-        .left(px(rect.left * page_w - 1.0))
-        .top(px(rect.top * page_h - 1.0))
-        .w(px((rect.width * page_w).max(2.0) + 2.0))
-        .h(px((rect.height * page_h).max(2.0) + 2.0))
-        .rounded(px(2.))
-        .bg(fill)
+        .left(px(rect.left * page_w))
+        .top(px(rect.top * page_h))
+        .w(px(rect.width * page_w))
+        .h(px(rect.height * page_h))
+        .border_1()
+        .border_color(theme::accent())
+        .bg(theme::selection())
+}
+
+fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {
+    let Bounds { origin, size } = overlay_bounds(rect, page_w, page_h);
+    div().absolute().left(origin.x).top(origin.y).w(size.width).h(size.height).rounded(px(2.)).bg(fill)
+}
+
+/// Where a mark over part of a page goes on it: a little larger than the part.
+fn overlay_bounds(rect: NormRect, page_w: f32, page_h: f32) -> Bounds<Pixels> {
+    let origin = point(px(rect.left * page_w - 1.), px(rect.top * page_h - 1.));
+    let (w, h) = ((rect.width * page_w).max(2.) + 2., (rect.height * page_h).max(2.) + 2.);
+    Bounds::new(origin, size(px(w), px(h)))
 }

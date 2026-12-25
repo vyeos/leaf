@@ -4,8 +4,10 @@
 use gpui::{prelude::*, *};
 
 use super::document_view::paint_layers;
+use super::list_stop::step;
 use super::scrollbar::{ScrollTarget, scrollbar};
 use super::text::{Face, cut_to_width};
+use crate::family::focus::control;
 use crate::family::kit::{icon, mono, segment, segments};
 use crate::theme::{self, fs, r, size};
 use crate::viewer::{
@@ -75,15 +77,32 @@ impl PdfViewer {
 
         let top_spacer = self.thumb_y_offset(first);
         let bottom_spacer = self.thumb_y_offset(n) - self.thumb_y_offset(last + 1);
+        // Always one that is drawn, or the keys would have nowhere to be.
+        let stop = self.thumb_stop.at.unwrap_or(self.current_page).clamp(first, last);
 
         let cards = (first..=last).map(|i| {
             let img_h = self.thumb_image_height(doc, i);
             let is_current = i == self.current_page;
             let matches = if self.search_open { self.search.count_on(i) } else { 0 };
             let image = self.cache.thumbs.get(&i).map(|(_, image)| (image.clone(), Place::Scaled(Fraction::PAGE)));
+            let card = div().id(("thumb", i));
+            let card = if i == stop {
+                // The accent is the current page's: the ring is told from it by the text's color.
+                control(card, |s| s.border_color(theme::text()).bg(theme::active()))
+                    .track_focus(&self.thumb_stop.focus)
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                        if let Some(page) = step(&event.keystroke, i, n, false) {
+                            cx.stop_propagation();
+                            this.thumb_stop.at = Some(page);
+                            this.reveal_thumbnail(page);
+                            cx.notify();
+                        }
+                    }))
+            } else {
+                card
+            };
 
-            div()
-                .id(("thumb", i))
+            card
                 .w_full()
                 .h(px(img_h + THUMB_PAD * 2.0))
                 .mb(px(THUMB_GAP))
@@ -93,7 +112,7 @@ impl PdfViewer {
                 .border_color(if is_current { theme::accent() } else { gpui::transparent_black() })
                 .when(!is_current, |el| el.hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| this.jump_to_page(i, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.go_to_page(i, window, cx)))
                 .child(
                     div()
                         .relative()
@@ -187,8 +206,16 @@ impl PdfViewer {
             let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
             let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
             let title = cut_to_width(window, &item.title, &Face::ui(weight), width);
-            div()
-                .id(("outline", i))
+            let row = div().id(("outline", i));
+            let row = if page.is_some() {
+                control(row, move |s| {
+                    let (left, right) = (px(ROW_PAD + indent - 2.), px(ROW_PAD - 2.));
+                    s.border_2().border_color(theme::accent()).pl(left).pr(right)
+                })
+            } else {
+                row
+            };
+            row
                 .absolute()
                 .top(px(i as f32 * STEP))
                 .left_0()
@@ -206,7 +233,7 @@ impl PdfViewer {
                 .when(page.is_some(), |el| el.cursor_pointer().active(|s| s.bg(theme::active())))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(p) = page {
-                        this.jump_to_page(p, window, cx);
+                        this.go_to_page(p, window, cx);
                     }
                 }))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(title))

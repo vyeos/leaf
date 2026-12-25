@@ -2,27 +2,39 @@
 //!
 //! The behaviour is split by concern, each file adding methods to [`PdfViewer`]:
 //!
+//! - [`area`]: copying part of a page as a picture
 //! - [`chrome`]: the controls fading in full screen
-//! - [`document`]: opening, closing, passwords, save-a-copy, reading tone
+//! - [`context_menu`]: the menu a right click opens
+//! - [`document`]: opening, closing, passwords, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
+//! - [`history`]: back and forward
+//! - [`links`]: following links
 //! - [`zoom`]: zoom levels, fit width / fit page, anchored zoom
 //! - [`rendering`]: what the engine should draw, and the images kept
 //! - [`images`]: images that are only on the GPU
 //! - [`search`]: the find bar
 //! - [`selection`]: text selection and copying
 //! - [`keys`]: shortcuts and the page-number box
+//! - [`printing`]: printing
 //! - [`persistence`]: saving state between runs
+//! - [`save_copy`]: saving a copy of the file
 //! - [`tabs`]: several documents per window, and moving them between windows
 
+mod area;
 pub mod chrome;
+mod context_menu;
 pub mod document;
+mod history;
 pub mod images;
 pub mod keys;
 pub mod layout;
+mod links;
 mod navigation;
-mod persistence;
+pub mod persistence;
+mod printing;
 pub mod rendering;
+mod save_copy;
 mod search;
 mod selection;
 pub mod tabs;
@@ -30,10 +42,10 @@ pub mod zoom;
 
 use crate::{
     family::panel::{Closed, Page, Settings as FamilySettings},
-    pdf::{DocRef, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
+    pdf::{DocRef, LinkTarget, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
     settings::Settings,
     theme::size,
-    ui::{input::TextInput, scrollbar::ScrollDrag},
+    ui::{input::TextInput, list_stop::ListStop, scrollbar::ScrollDrag},
 };
 use gpui::*;
 use std::{
@@ -50,11 +62,6 @@ pub use layout::{Frame, Layout};
 pub use selection::TextSelection;
 pub use tabs::{DraggedTab, Tab};
 pub use zoom::ZoomMode;
-
-/// Settings (the theme, the shortcuts, updates), one for every window.
-struct SharedFamily(Entity<FamilySettings>);
-
-impl Global for SharedFamily {}
 
 /// How long an on-screen message stays up.
 const OSD_FOR: Duration = Duration::from_millis(1600);
@@ -119,6 +126,9 @@ pub enum Overlay {
     /// shortcuts included.
     Settings,
     Properties(Vec<(&'static str, String)>),
+    /// Leaf's own print dialog: see [`crate::ui::print_dialog`].
+    #[cfg(target_os = "linux")]
+    Print,
     Password {
         path: PathBuf,
         error: Option<String>,
@@ -161,6 +171,9 @@ impl OpenDocument {
 
 pub struct PdfViewer {
     pub(crate) focus_handle: FocusHandle,
+    /// The thumbnails and the tabs, as Tab and the arrows go through them.
+    pub(crate) thumb_stop: ListStop,
+    pub(crate) tab_stop: ListStop,
     pub(crate) scroll_handle: ScrollHandle,
     pub(crate) thumb_scroll_handle: ScrollHandle,
     pub(crate) outline_scroll_handle: ScrollHandle,
@@ -175,6 +188,8 @@ pub struct PdfViewer {
     pub(crate) current_page: usize,
     /// Page to scroll to once the next layout (with final zoom) is known.
     pub(crate) pending_jump: Option<usize>,
+    /// Where jumps left from, for Back.
+    pub(crate) history: history::History,
 
     // View settings
     pub(crate) zoom: f32,
@@ -191,6 +206,8 @@ pub struct PdfViewer {
     pub(crate) sidebar_open: bool,
     pub(crate) sidebar_width: f32,
     pub(crate) sidebar_tab: SidebarTab,
+    /// A page whose thumbnail to scroll to once the list has been drawn.
+    pub(crate) thumb_to_reveal: Option<usize>,
     pub(crate) resizing_sidebar: bool,
 
     // Drawing pages (see `rendering`)
@@ -205,6 +222,8 @@ pub struct PdfViewer {
     pub(crate) last_layout: RefCell<Option<(layout::LayoutKey, Rc<Layout>)>>,
     pub(crate) last_scroll_y: f32,
     pub(crate) going_up: bool,
+    /// When the view last moved on, unless it jumped.
+    pub(crate) scrolled_at: Option<Instant>,
     /// Since when part of what is on screen has been missing.
     pub(crate) drawing_since: Option<Instant>,
     /// Since when a page on screen has had nothing at all to show.
@@ -228,6 +247,15 @@ pub struct PdfViewer {
     pub(crate) press: Option<selection::Press>,
     pub(crate) is_selecting: bool,
 
+    /// Choosing part of a page to copy as a picture.
+    pub(crate) area: area::AreaPick,
+
+    // Links: the one under the pointer and the one pressed, each with its page
+    /// The pointer is on the pages, with nothing over them there.
+    pub(crate) pointer_on_pages: bool,
+    pub(crate) hovered_link: Option<(usize, LinkTarget)>,
+    pub(crate) pressed_link: Option<((usize, LinkTarget), Point<Pixels>)>,
+
     /// Why the last file failed to open, shown in place of the welcome page
     /// while nothing else is open: (file name, message).
     pub(crate) open_error: Option<(String, String)>,
@@ -238,6 +266,11 @@ pub struct PdfViewer {
     /// What [`Overlay::Settings`] shows.
     pub(crate) family: Entity<FamilySettings>,
     _family_events: [Subscription; 2],
+
+    /// From choosing Print until the pages are handed over.
+    pub(crate) printing: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) print_dialog: Option<crate::ui::print_dialog::PrintDialog>,
 
     // Menus, scrollbars, the on-screen message
     pub(crate) open_menu: Option<MenuKind>,
@@ -274,17 +307,10 @@ impl PdfViewer {
         let password_input = cx.new(|cx| TextInput::new("Password", window, cx).masked());
         // One theme and update state for all windows, so a second window
         // doesn't schedule its own update checks.
-        let family = match cx.try_global::<SharedFamily>() {
-            Some(shared) => shared.0.clone(),
-            None => {
-                let family = cx.new(|cx| FamilySettings::new(&crate::APP, keys::shortcuts(), cx));
-                cx.set_global(SharedFamily(family.clone()));
-                family
-            }
-        };
+        let family = FamilySettings::shared(&crate::APP, keys::shortcuts, cx);
         let family_events = [
-            cx.subscribe_in(&family, window, |this, _, _: &Closed, window, cx| {
-                if this.settings_open() {
+            cx.subscribe_in(&family, window, |this, _, closed: &Closed, window, cx| {
+                if closed.window == window.window_handle().window_id() && this.settings_open() {
                     this.close_overlay(window, cx);
                 }
             }),
@@ -292,7 +318,19 @@ impl PdfViewer {
             cx.observe(&family, |_, _, cx| cx.notify()),
         ];
 
+        let (thumb_stop, tab_stop) = (ListStop::new(cx), ListStop::new(cx));
         let subscriptions = vec![
+            // The ring starts on the page and the tab that are open, brought into view.
+            cx.on_focus(&thumb_stop.focus, window, |this, _, cx| {
+                this.reveal_thumbnail(this.current_page);
+                cx.notify();
+            }),
+            cx.on_blur(&thumb_stop.focus, window, |this, _, _| this.thumb_stop.at = None),
+            cx.on_focus(&tab_stop.focus, window, |this, _, cx| {
+                this.tabs_scroll.scroll_to_item(this.active_tab);
+                cx.notify();
+            }),
+            cx.on_blur(&tab_stop.focus, window, |this, _, _| this.tab_stop.at = None),
             cx.subscribe_in(&page_input, window, Self::on_page_input_event),
             cx.subscribe_in(&search_input, window, Self::on_search_input_event),
             cx.subscribe_in(&password_input, window, Self::on_password_input_event),
@@ -314,6 +352,8 @@ impl PdfViewer {
 
         let mut viewer = Self {
             focus_handle,
+            thumb_stop,
+            tab_stop,
             scroll_handle: ScrollHandle::new(),
             thumb_scroll_handle: ScrollHandle::new(),
             outline_scroll_handle: ScrollHandle::new(),
@@ -323,6 +363,7 @@ impl PdfViewer {
             missing_recent: HashSet::new(),
             current_page: 0,
             pending_jump: None,
+            history: Default::default(),
             zoom: 1.0,
             zoom_mode: ZoomMode::FitWidth,
             view_mode: ViewMode::from_key(&settings.view_mode).unwrap_or(ViewMode::Continuous),
@@ -333,6 +374,7 @@ impl PdfViewer {
             sidebar_open: settings.sidebar_open,
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,
+            thumb_to_reveal: None,
             resizing_sidebar: false,
             engine,
             signal,
@@ -342,6 +384,7 @@ impl PdfViewer {
             last_layout: RefCell::new(None),
             last_scroll_y: 0.0,
             going_up: false,
+            scrolled_at: None,
             drawing_since: None,
             blank_since: None,
             is_zooming: false,
@@ -356,11 +399,18 @@ impl PdfViewer {
             selection: None,
             press: None,
             is_selecting: false,
+            area: Default::default(),
+            pointer_on_pages: false,
+            hovered_link: None,
+            pressed_link: None,
             open_error: None,
             overlay: None,
             password_input,
             family,
             _family_events: family_events,
+            printing: false,
+            #[cfg(target_os = "linux")]
+            print_dialog: None,
             open_menu: None,
             scroll_drag: None,
             osd: None,

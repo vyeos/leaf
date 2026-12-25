@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui::{prelude::*, *};
 
 use super::text::{Face, cut_to_width, text_width};
+use crate::family::focus::{control, ring};
 use crate::family::kit::{self, Kind, button, heading, hint, icon, mono, path_tip};
 use crate::family::panel::Page;
 use crate::settings::Settings;
@@ -30,7 +31,7 @@ impl PdfViewer {
             // The reading area when nothing is open: it holds focus and the
             // `Reader` key context, so "?" works here too.
             .track_focus(&self.focus_handle)
-            .when(!self.dialog_open(), |d| d.key_context("Reader"))
+            .when(self.overlay.is_none(), |d| d.key_context("Reader"))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -130,8 +131,7 @@ fn recent_row(i: usize, path: PathBuf, width: f32, window: &Window, cx: &mut Con
         (name, String::new())
     };
 
-    div()
-        .id(("recent", i))
+    control(div().id(("recent", i)), ring(0., RECENT_PAD))
         .flex_none()
         .h(px(RECENT_H))
         .px(px(RECENT_PAD))

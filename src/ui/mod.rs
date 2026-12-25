@@ -16,7 +16,10 @@
 mod bars;
 mod document_view;
 mod find_bar;
+pub(crate) mod list_stop;
 mod overlays;
+#[cfg(target_os = "linux")]
+pub mod print_dialog;
 pub mod scrollbar;
 mod sidebar;
 mod stage;
@@ -79,7 +82,7 @@ impl Render for PdfViewer {
             );
 
         let fullscreen = self.frame.fullscreen;
-        let root = kit::window_root("root", window).key_context(self.root_key_context());
+        let root = kit::window_root("root", &self.focus_handle, window).key_context(self.root_key_context(cx));
         self.on_actions(root, cx)
             .when(self.resizing_sidebar, |el| el.cursor_col_resize())
             .child(watch_pointer(cx))
@@ -146,9 +149,9 @@ fn watch_pointer(cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
                     _ = moves.update(cx, |viewer, cx| viewer.pointer_moved(event, window, cx));
                 }
             });
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    _ = view.update(cx, |viewer, cx| viewer.pointer_released(cx));
+                    _ = view.update(cx, |viewer, cx| viewer.pointer_released(event.position, window, cx));
                 }
             });
         },
@@ -185,7 +188,7 @@ impl PdfViewer {
             } else {
                 self.render_stage_state(window, cx).into_any_element()
             })
-            .children(if has_doc { self.render_selection_note() } else { None })
+            .children(if has_doc { self.render_note(window) } else { None })
             .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {
                 let controls = self.render_controls(window, cx);
                 d.child(self.fade("controls", controls))
@@ -219,6 +222,11 @@ impl PdfViewer {
     /// and the current page.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scale_factor = window.scale_factor();
+        #[cfg(target_os = "linux")]
+        if self.overlay != Some(crate::viewer::Overlay::Print) {
+            // Closed, whichever way: what waits for its answer sees it go.
+            self.print_dialog = None;
+        }
         let was_fullscreen = self.frame.fullscreen;
         self.update_frame(window);
         if self.frame.fullscreen != was_fullscreen {
@@ -235,6 +243,17 @@ impl PdfViewer {
             self.jump_to_page(page, window, cx);
         } else if self.view_mode != ViewMode::SinglePage {
             self.sync_current_page_from_scroll(window, cx);
+        }
+
+        if let Some(page) = self.thumb_to_reveal.take() {
+            self.reveal_thumbnail(page);
+        }
+        // The pages may have moved under the pointer.
+        self.find_hovered_link(window.mouse_position());
+        // Drawn for the first time in this frame, the list knows its height in
+        // the next.
+        if self.thumb_to_reveal.is_some() {
+            window.request_animation_frame();
         }
     }
 }
