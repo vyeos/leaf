@@ -387,7 +387,7 @@ window subscribes to it, so a second window doesn't start its own update checks.
 ```toml
 [profile.release]
 opt-level = 3
-lto = "fat"
+lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
@@ -396,8 +396,7 @@ panic = "abort"
 opt-level = 2
 ```
 
-As in Still and Reel, but with fat LTO: the program is a tenth smaller and starts
-and pages as fast as with thin. With `panic = "abort"`, a panic on the engine
+The same as Still and Reel. With `panic = "abort"`, a panic on the engine
 thread ends the app rather than leaving it without pages.
 
 ## Testing
