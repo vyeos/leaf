@@ -41,7 +41,7 @@ and the README's download links in step whenever a name changes.
 
 ```text
 .github/workflows/ci.yml        build and test on all three systems, every push and PR
-.github/workflows/release.yml   build, package, test and publish on a version tag
+.github/workflows/release.yml   build, package and test; publish on a version tag
 installer/windows/leaf.iss     Inno Setup script
 installer/linux/nfpm.yaml       .deb and .rpm definition
 assets/linux/leaf.desktop      Linux launcher entry, with MimeType=application/pdf
@@ -67,7 +67,10 @@ BUILDING.md                     building from source, step by step, per system
 
 1. Bump `version` in `Cargo.toml` and run `cargo build` so `Cargo.lock`
    follows.
-2. Commit, push to `main`, and wait for CI to pass on all three systems.
+2. Commit, push to `main`, and wait for CI and the Release workflow to pass on
+   all three systems. That Release run publishes nothing: it saves the build
+   cache the tag's run starts from, so a tag pushed before it is done builds
+   everything again.
 3. Try the app by hand (see the checklist below).
 4. Tag and push the tag:
 
