@@ -56,6 +56,7 @@ src/
     search.rs       the text read so far, and finding words in it
     wake.rs         the engine's wake-up signal
     fixtures.rs     small PDFs made for the tests
+  clipboard.rs    copying a picture (text goes through GPUI's clipboard)
   print/          printing, by each system's own way; knows neither PDFium nor the viewer
     mod.rs          what to print and how it goes
     paper.rs        where a page goes on the paper (Windows)
@@ -77,6 +78,7 @@ src/
     zoom.rs         zoom modes and steps, zooming at the pointer
     search.rs       the find bar's behaviour
     selection.rs    text selection and copying
+    area.rs         copying part of a page as a picture
     persistence.rs  saving remembered state, debounced, and at the end
     tabs.rs         tabs: switching (parking the others' state), closing, reordering, moving between windows
   ui/             drawing, one file per window region
@@ -239,6 +241,16 @@ background thread, then the rest as it comes ("3 of 120+"). Results are ranges o
 characters. Where they are on the page is worked out from the characters of the
 pages on screen, so `page_text` and `page_words` must keep one entry for each of
 PDFium's characters. Tests compare the results with PDFium's own search.
+
+## Copying an area
+
+Ctrl Shift C arms `AreaPick` (`viewer/area.rs`), and the next drag on a page draws
+a box instead of selecting text. The box is kept in parts of the page, like a
+selection, so zooming or scrolling meanwhile doesn't move it. `area_pixels` in
+`pdf/render.rs` draws what is in it afresh: 216 pixels to the inch, or as many as
+the screen shows when zoomed in past that, 24 million at most, and in the light
+tone whatever the reading tone. It goes through `ask_later`, since PDFium can't
+draw a page twice at once, and only that area is ever in memory.
 
 ## Links and history
 

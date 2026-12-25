@@ -168,6 +168,7 @@ impl PdfViewer {
         self.selection = None;
         self.press = None;
         self.is_selecting = false;
+        self.area = Default::default();
         self.open_error = None;
         self.open_menu = None;
         if matches!(self.overlay, Some(super::Overlay::Properties(_))) {

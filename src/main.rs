@@ -1,6 +1,7 @@
 //! Leaf: a calm, fast PDF reader.
 //!
 //! - [`pdf`]: the engine thread, the only one that uses PDFium (opening, drawing, text)
+//! - [`clipboard`]: copying a picture
 //! - [`print`]: printing, by each system's own way
 //! - [`viewer`]: viewer state and behaviour
 //! - [`ui`]: drawing the window, plus the shared widgets
@@ -19,6 +20,7 @@ mod assets;
 mod family;
 mod pdf;
 mod platform;
+mod clipboard;
 mod print;
 mod settings;
 mod theme;
@@ -79,6 +81,7 @@ fn main() {
         platform::init(cx);
         viewer::persistence::save_when_closing(cx);
         cx.set_global(WindowsToCome(0));
+        cx.on_app_quit(|_| async { clipboard::close() }).detach();
         cx.on_window_closed(|cx, _| quit_without_windows(cx)).detach();
 
         cx.spawn(async move |cx| {

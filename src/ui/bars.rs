@@ -264,6 +264,7 @@ impl PdfViewer {
                 let panel = menu("more-menu-panel")
                     .child(action("m-copy", "Copy selection", has_selection, Some(&copy_keys), Self::copy_selection, cx))
                     .child(action("m-copy-page", "Copy page text", true, None, Self::copy_page_text, cx))
+                    .child(action("m-copy-area", "Copy area as image", true, Some(&keys("Ctrl Shift C")), Self::pick_area, cx))
                     .child(menu_separator())
                     .child(action("m-print", "Print…", true, Some(&keys("Ctrl P")), Self::print, cx))
                     .child(action("m-save", "Save a copy…", true, None, Self::save_copy, cx))

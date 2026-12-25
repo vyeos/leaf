@@ -174,11 +174,19 @@ impl PdfViewer {
                     inset: false,
                 },
             ])
-            .cursor(if on_link { CursorStyle::PointingHand } else { CursorStyle::IBeam })
+            .cursor(match () {
+                _ if self.picking_area() => CursorStyle::Crosshair,
+                _ if on_link => CursorStyle::PointingHand,
+                _ => CursorStyle::IBeam,
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     this.focus_handle.focus(window, cx);
+                    if this.picking_area() {
+                        this.begin_area(i, event.position, cx);
+                        return cx.stop_propagation();
+                    }
                     this.pressed_link = this.link_at(event.position).filter(|_| event.click_count == 1).map(|l| (l, event.position));
                     this.begin_selection(i, event.position, event.click_count, cx);
                     cx.stop_propagation();
@@ -196,6 +204,7 @@ impl PdfViewer {
                     .into_iter()
                     .map(move |r| overlay_rect(r, w, h, theme::selection())),
             )
+            .children(self.area_on(i).map(|r| area_box(r, w, h)))
             .into_any_element()
     }
 }
@@ -361,6 +370,19 @@ fn paint_matches(matches: Vec<(NormRect, bool)>, dark_paper: bool) -> impl IntoE
     )
     .absolute()
     .size_full()
+}
+
+/// The box around what is to be copied: exactly that, so it can be judged by.
+fn area_box(rect: NormRect, page_w: f32, page_h: f32) -> Div {
+    div()
+        .absolute()
+        .left(px(rect.left * page_w))
+        .top(px(rect.top * page_h))
+        .w(px(rect.width * page_w))
+        .h(px(rect.height * page_h))
+        .border_1()
+        .border_color(theme::accent())
+        .bg(theme::selection())
 }
 
 fn overlay_rect(rect: NormRect, page_w: f32, page_h: f32, fill: Hsla) -> Div {

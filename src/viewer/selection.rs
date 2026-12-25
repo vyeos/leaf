@@ -44,7 +44,7 @@ impl PdfViewer {
     }
 
     /// Converts a window position to a page-relative point (0..1, clamped).
-    fn point_on_page(&self, page_index: usize, position: Point<Pixels>) -> Option<(f32, f32)> {
+    pub(super) fn point_on_page(&self, page_index: usize, position: Point<Pixels>) -> Option<(f32, f32)> {
         let slot = self.layout().slot(page_index).copied()?;
         let bounds = self.scroll_handle.bounds();
         let (sx, sy) = self.scroll_position();

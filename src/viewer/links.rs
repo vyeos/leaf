@@ -33,7 +33,7 @@ impl PdfViewer {
     /// changed. Not while a drag is under way, or where something is over the
     /// pages.
     pub(crate) fn find_hovered_link(&mut self, pointer: Point<Pixels>) -> bool {
-        let dragging = self.has_selection() && self.is_selecting || self.scroll_drag.is_some() || self.resizing_sidebar;
+        let dragging = self.picking_area() || self.has_selection() && self.is_selecting || self.scroll_drag.is_some() || self.resizing_sidebar;
         let over = self.pointer_on_pages && !dragging && self.overlay.is_none() && self.open_menu.is_none();
         let link = if over { self.link_at(pointer) } else { None };
         let changed = link != self.hovered_link;

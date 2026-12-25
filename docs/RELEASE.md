@@ -95,6 +95,8 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
 - Find: results, Enter and Shift Enter, match case, the thumbnail badges.
 - Select text by dragging, double- and triple-clicking; copy it; copy page
   text.
+- Copy an area as an image, by the key and from both menus, on a dark page too;
+  paste it into another program. Esc before and during the drag.
 - Light, dark and sepia pages; continuous, single and two-page views; every
   zoom mode, Ctrl + wheel, and the menus.
 - Links: one to another page and one to the web, the pointer and the note in

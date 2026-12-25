@@ -31,6 +31,7 @@ impl PdfViewer {
         items.extend([
             self.menu_item("Copy", cx, Self::copy_selection).keys(keys("Ctrl C")).enabled(self.has_selection()),
             self.menu_item("Copy page text", cx, move |this, _, cx| this.copy_text_of(page, cx)),
+            menu::action("Copy area as image", CopyArea).keys(keys("Ctrl Shift C")),
             menu::separator(),
             menu::action("Back", Back).keys(keys("Alt Left")).enabled(self.can_step_history(false)),
             menu::action("Forward", Forward).keys(keys("Alt Right")).enabled(self.can_step_history(true)),
