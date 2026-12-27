@@ -43,6 +43,9 @@ pub static APP: family::AppInfo =
     family::AppInfo { name: "Leaf", slug: "leaf", repo: "vyeos/leaf", accent: theme::ACCENT, library: Some("pdfium") };
 
 fn main() {
+    // The slowest part of coming up, so it goes first (see patches/README.md).
+    #[cfg(windows)]
+    gpui_renderer_d3d11::start_graphics();
     family::free_large_buffers_at_once();
 
     // The files given on the command line: `leaf a.pdf b.pdf`, or a desktop

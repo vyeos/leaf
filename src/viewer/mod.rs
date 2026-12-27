@@ -171,6 +171,9 @@ impl OpenDocument {
 
 pub struct PdfViewer {
     pub(crate) focus_handle: FocusHandle,
+    /// Until nothing was drawn for a while (see `prepare_frame`).
+    #[cfg(windows)]
+    pub(crate) _still: Option<Task<()>>,
     /// The thumbnails and the tabs, as Tab and the arrows go through them.
     pub(crate) thumb_stop: ListStop,
     pub(crate) tab_stop: ListStop,
@@ -351,6 +354,8 @@ impl PdfViewer {
         let sidebar_width = settings.sidebar_width.clamp(size::SIDEBAR_MIN_W, size::SIDEBAR_MAX_W);
 
         let mut viewer = Self {
+            #[cfg(windows)]
+            _still: None,
             focus_handle,
             thumb_stop,
             tab_stop,

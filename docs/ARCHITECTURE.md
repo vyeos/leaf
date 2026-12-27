@@ -229,6 +229,10 @@ The house rules, as Leaf keeps them:
       let go as above.
     - Tabs in the background: `PARKED_THUMBS` (6) thumbnails either side, and for
       the last `PARKED_SHARP` (2) the tiles they had on screen.
+    - On Windows, tiles without color take a byte a pixel on the graphics card
+      instead of the four they are counted as (`patches/README.md`).
+    - Sending images to the graphics card, on Windows: 32 MB, and nothing once
+      no frame was drawn for a second (`patches/README.md`).
 12. **Only build what is visible.** The page area places just the pages near
     the viewport, from a layout kept until something it depends on changes
     (`viewer/layout.rs`). The thumbnails and the outline do the same.

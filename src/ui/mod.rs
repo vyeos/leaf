@@ -222,6 +222,21 @@ impl PdfViewer {
     /// and the current page.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scale_factor = window.scale_factor();
+        // Nothing drawn for a second: what page images are sent to the graphics
+        // card through can go (see patches/README.md).
+        #[cfg(windows)]
+        {
+            self._still = Some(cx.spawn(async move |_, cx| {
+                let mut wait = 1000;
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(wait)).await;
+                    if !gpui_renderer_d3d11::release_upload_memory() {
+                        break;
+                    }
+                    wait = 100;
+                }
+            }));
+        }
         #[cfg(target_os = "linux")]
         if self.overlay != Some(crate::viewer::Overlay::Print) {
             // Closed, whichever way: what waits for its answer sees it go.
