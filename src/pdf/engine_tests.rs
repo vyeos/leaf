@@ -179,6 +179,24 @@ fn files_that_do_not_open() {
 }
 
 #[test]
+fn a_cover_is_the_first_page_and_leaves_nothing_open() {
+    let file = TestPdf::new().page(&fixtures::busy_page()).text(&["Second"]).write();
+    let cover = engine().cover(file.0.clone(), 200.).wait().unwrap();
+    // Another test may have wanted something meanwhile.
+    let cover = match cover {
+        Ok(cover) => cover,
+        Err(why) => return assert_eq!(why, NoCover::Interrupted),
+    };
+    assert_eq!(cover.pages, 2);
+    let size = cover.image.size(0);
+    assert_eq!((size.width.0, size.height.0), (155, 200));
+    // Closed again: the file can go.
+    std::fs::remove_file(&file.0).unwrap();
+    let gone = engine().cover(file.0.clone(), 200.).wait().unwrap();
+    assert!(matches!(gone, Err(NoCover::Never)));
+}
+
+#[test]
 fn text_is_read_into_the_index() {
     let opened = open(TestPdf::new().text(&["First page"]).text(&["Second page"]).text(&["Third"]));
     let index = Arc::new(TextIndex::new(3));

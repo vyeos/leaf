@@ -162,8 +162,9 @@ impl PdfViewer {
             self.clear_images();
         }
         self.epoch += 1;
-        if self.doc.is_none() {
-            self.check_recent(cx);
+        match self.doc {
+            None => self.check_recent(cx),
+            Some(_) => self.drop_covers(),
         }
         self.selection = None;
         self.press = None;

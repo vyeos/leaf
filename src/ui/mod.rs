@@ -186,7 +186,7 @@ impl PdfViewer {
             .child(if has_doc {
                 self.render_document_view(layout, visible, window, cx).into_any_element()
             } else {
-                self.render_stage_state(window, cx).into_any_element()
+                self.render_stage_state(cx).into_any_element()
             })
             .children(if has_doc { self.render_note() } else { None })
             .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {

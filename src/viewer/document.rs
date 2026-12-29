@@ -105,6 +105,10 @@ impl PdfViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if result.is_err() && !self.has_document() {
+            // The welcome page comes next.
+            self.check_recent(cx);
+        }
         let opened = match result {
             Ok(opened) => opened,
             Err(err @ (OpenError::NeedsPassword | OpenError::WrongPassword)) => {
@@ -150,6 +154,7 @@ impl PdfViewer {
             self.active_tab += 1;
         }
 
+        self.drop_covers();
         self.read_outline(&opened.doc, cx);
         self.doc = Some(OpenDocument {
             path: path.clone(),
@@ -212,20 +217,6 @@ impl PdfViewer {
                     doc.outline = Some(outline);
                     cx.notify();
                 }
-            });
-        })
-        .detach();
-    }
-
-    /// Looks, off the UI thread, which recent files are still there.
-    pub(crate) fn check_recent(&self, cx: &mut Context<Self>) {
-        let recent = cx.global::<Settings>().recent.clone();
-        cx.spawn(async move |this, cx| {
-            let missing = async move { recent.into_iter().filter(|p| !p.exists()).collect() };
-            let missing = cx.background_executor().spawn(missing).await;
-            _ = this.update(cx, |this, cx| {
-                this.missing_recent = missing;
-                cx.notify();
             });
         })
         .detach();

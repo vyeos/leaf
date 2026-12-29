@@ -30,7 +30,7 @@ mod tiles;
 mod wake;
 
 pub use document::{OpenError, PageSize};
-pub use engine::Opened;
+pub use engine::{NoCover, Opened};
 #[cfg(all(windows, test))]
 pub use {fixtures::TestPdf, strips::stride};
 pub use engine::{DocRef, OpenResult, Reply, WindowEngine, engine};

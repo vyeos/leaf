@@ -2,7 +2,7 @@
 //! tints it draws over the pages, and its own sizes. The pages keep their own
 //! reading tones (`pdf::PageTone`), whatever the theme.
 
-use gpui::{Hsla, black, hsla, rgba, white};
+use gpui::{BoxShadow, Hsla, black, hsla, point, px, rgba, white};
 
 pub use crate::family::look::*;
 
@@ -46,6 +46,17 @@ pub fn page_shadow() -> Hsla {
 /// Behind white numbers on a thumbnail.
 pub fn badge() -> Hsla {
     hsla(0., 0., 0., 0.62)
+}
+/// Around a small page: a thumbnail, a cover.
+pub fn small_page_shadow() -> Vec<BoxShadow> {
+    let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow {
+        color: page_shadow().opacity(alpha),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    vec![shadow(1., 3., 0.9), shadow(3., 10., 0.6)]
 }
 
 pub mod size {

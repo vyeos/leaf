@@ -47,7 +47,7 @@ impl PdfViewer {
         menu::show(at, items, window, cx);
     }
 
-    fn menu_item(
+    pub(crate) fn menu_item(
         &self,
         label: &'static str,
         cx: &mut Context<Self>,

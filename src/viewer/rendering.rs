@@ -178,11 +178,12 @@ impl PdfViewer {
         }
     }
 
-    /// Every image there is, of the tabs in the background too. Each frame has
-    /// to hold them all, or GPUI frees their textures: see [`GpuImage::hold`].
+    /// Every image there is, of the tabs in the background and the welcome page
+    /// too. Each frame has to hold them all, or GPUI frees their textures: see
+    /// [`GpuImage::hold`].
     pub(crate) fn images_to_hold(&self) -> Vec<Rc<GpuImage>> {
         let parked = self.tabs.iter().filter_map(|t| t.parked.as_ref()).map(|t| &t.cache);
-        parked.chain([&self.cache]).flat_map(PageCache::images).cloned().collect()
+        parked.chain([&self.cache]).flat_map(PageCache::images).chain(self.covers.images()).cloned().collect()
     }
 
     /// Forgets every image of the document on screen.
@@ -196,6 +197,10 @@ impl PdfViewer {
         self.clear_images();
         let parked: Vec<_> = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).flat_map(|t| t.cache.take_images()).collect();
         self.free_images(parked);
+        self.drop_covers();
+        if self.doc.is_none() {
+            self.check_recent(cx);
+        }
         self.epoch += 1;
         cx.notify();
     }

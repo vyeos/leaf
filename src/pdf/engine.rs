@@ -21,10 +21,12 @@ use super::{
     render::{Drawing, PageTone, Progress},
     schedule::{DocId, Docs, Done, Job, Plan, Reading, State, Subject, Task, WindowState},
     search::TextIndex,
+    tiles::Raster,
     wake::WakeSignal,
 };
+use gpui::RenderImage;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -76,6 +78,21 @@ pub struct Opened {
 }
 
 pub type OpenResult = Result<Opened, OpenError>;
+
+/// The first page of a file that isn't open, for the welcome page.
+pub struct Cover {
+    pub image: Arc<RenderImage>,
+    pub pages: usize,
+}
+
+/// How [`Engine::cover`] ended without one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCover {
+    /// It gave way to something urgent: ask again.
+    Interrupted,
+    /// Locked, damaged or gone.
+    Never,
+}
 
 /// The answer to come from the engine.
 pub struct Reply<T>(flume::Receiver<T>);
@@ -150,6 +167,22 @@ impl Engine {
             // If nobody waits any more, the `DocRef` closes it again.
             _ = tx.send(opened);
         }));
+        Reply(rx)
+    }
+
+    /// Draws the first page of a file to fit in a square of `room` pixels, once
+    /// nothing on screen is missing. The file is closed again.
+    pub fn cover(&self, path: PathBuf, room: f32) -> Reply<Result<Cover, NoCover>> {
+        let (tx, rx) = flume::bounded(1);
+        let shared = self.shared;
+        let job: Job = Box::new(move |_| {
+            // Nobody waits any more.
+            if !tx.is_disconnected() {
+                _ = tx.send(draw_cover(shared, &path, room));
+            }
+        });
+        self.shared.lock().later.push_back(job);
+        self.shared.work.notify_one();
         Reply(rx)
     }
 
@@ -402,6 +435,35 @@ impl Worker {
             reading.signal.notify();
         }
     }
+}
+
+fn draw_cover(shared: &'static Shared, path: &Path, room: f32) -> Result<Cover, NoCover> {
+    let mut doc = Document::open(path, None).map_err(|_| NoCover::Never)?;
+    let pages = doc.page_count();
+    if pages == 0 {
+        return Err(NoCover::Never);
+    }
+    let size = doc.page_size(0);
+    let scale = room / size.width_pts.max(size.height_pts);
+    let raster = Raster::new(0, size.width_pts * scale, size.height_pts * scale);
+    let mut drawing =
+        Drawing::new(&mut doc, raster, raster.rect(), &shared.poke, Vec::new(), true).map_err(|_| NoCover::Never)?;
+    loop {
+        match drawing.resume().map_err(|_| NoCover::Never)? {
+            Progress::Done => break,
+            Progress::Paused => {
+                shared.poke.store(false, Ordering::Release);
+                let state = shared.lock();
+                if !state.urgent.is_empty() || state.windows.iter().any(|w| !w.plan.visible.is_empty()) {
+                    return Err(NoCover::Interrupted);
+                }
+            }
+        }
+    }
+    let image = drawing.cut(raster.rect(), PageTone::Light);
+    // Before the document it is of.
+    drop(drawing);
+    Ok(Cover { image, pages })
 }
 
 /// glibc keeps freed memory for itself where it is in small pieces, as PDFium

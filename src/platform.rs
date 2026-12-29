@@ -17,6 +17,31 @@ pub const APP_ID: &str = "leaf";
 #[cfg(target_os = "macos")]
 const ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon-512.png"));
 
+/// Whether a file can be read at once: not one on a network drive, nor one that
+/// is only in the cloud and would be downloaded.
+pub fn is_at_hand(path: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetDriveTypeW(root: *const u16) -> u32;
+        }
+        const DRIVE_REMOTE: u32 = 4;
+        // FILE_ATTRIBUTE_OFFLINE, _RECALL_ON_OPEN and _RECALL_ON_DATA_ACCESS.
+        const ELSEWHERE: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        let Some(root) = path.ancestors().last() else { return false };
+        let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a string that ends in zero.
+        let remote = unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_REMOTE;
+        !remote && path.metadata().is_ok_and(|m| m.file_attributes() & ELSEWHERE == 0)
+    }
+    #[cfg(not(windows))]
+    {
+        path.is_file()
+    }
+}
+
 /// Sets up Quit, and on macOS the menu bar and the Dock icon.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| crate::family::quit::quit(cx));

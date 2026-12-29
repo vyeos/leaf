@@ -4,7 +4,8 @@
 //!
 //! - [`area`]: copying part of a page as a picture
 //! - [`chrome`]: the controls fading in full screen
-//! - [`context_menu`]: the menu a right click opens
+//! - [`context_menu`]: the menus a right click opens
+//! - [`covers`]: the first pages of the recent files
 //! - [`document`]: opening, closing, passwords, reading tone
 //! - [`layout`]: where every page sits for the current zoom and view mode
 //! - [`navigation`]: current page, scrolling, jumping, sidebar follow
@@ -24,6 +25,7 @@
 mod area;
 pub mod chrome;
 mod context_menu;
+pub mod covers;
 pub mod document;
 mod history;
 pub mod images;
@@ -188,6 +190,7 @@ pub struct PdfViewer {
     pub(crate) opening_slow: bool,
     /// Recent files that are gone, as of the last look.
     pub(crate) missing_recent: HashSet<PathBuf>,
+    pub(crate) covers: covers::Covers,
     pub(crate) current_page: usize,
     /// Page to scroll to once the next layout (with final zoom) is known.
     pub(crate) pending_jump: Option<usize>,
@@ -366,6 +369,7 @@ impl PdfViewer {
             opening: 0,
             opening_slow: false,
             missing_recent: HashSet::new(),
+            covers: Default::default(),
             current_page: 0,
             pending_jump: None,
             history: Default::default(),

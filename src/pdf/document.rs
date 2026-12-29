@@ -253,15 +253,15 @@ impl Document {
     /// Every page's size, from the page tree alone: loading the pages to ask
     /// them would parse the whole document.
     pub fn page_sizes(&self) -> Vec<PageSize> {
-        (0..self.page_count())
-            .map(|i| {
-                // `FS_SIZEF`: width, height.
-                let mut size = [0f32; 2];
-                // SAFETY: a valid document, and room for the two floats.
-                unsafe { self.library.FPDF_GetPageSizeByIndexF(self.handle.cast(), i as c_int, size.as_mut_ptr().cast()) };
-                PageSize { width_pts: size[0].max(1.0), height_pts: size[1].max(1.0) }
-            })
-            .collect()
+        (0..self.page_count()).map(|i| self.page_size(i)).collect()
+    }
+
+    pub fn page_size(&self, index: usize) -> PageSize {
+        // `FS_SIZEF`: width, height.
+        let mut size = [0f32; 2];
+        // SAFETY: a valid document, and room for the two floats, which a bad index leaves alone.
+        unsafe { self.library.FPDF_GetPageSizeByIndexF(self.handle.cast(), index as c_int, size.as_mut_ptr().cast()) };
+        PageSize { width_pts: size[0].max(1.0), height_pts: size[1].max(1.0) }
     }
 
     /// A page, loaded if it isn't, kept for the next use. `passing`: it isn't
