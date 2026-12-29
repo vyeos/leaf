@@ -334,10 +334,28 @@ impl Document {
             .filter_map(|(label, tag)| {
                 // SAFETY: `utf16` passes a buffer and its true length.
                 let value = utf16(|buf, len| unsafe { self.library.FPDF_GetMetaText(self.handle.cast(), tag, buf, len) });
-                let value = value.trim().to_string();
+                let value = value.trim();
+                let value = if tag.ends_with("Date") { readable_date(value) } else { value.to_string() };
                 (!value.is_empty()).then_some((label, value))
             })
             .collect()
+    }
+}
+
+/// "D:20261229223619+05'30'" as "29 Dec 2026, 22:36". What isn't written that
+/// way stays as it is.
+fn readable_date(value: &str) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let digits: &str = value.strip_prefix("D:").unwrap_or(value);
+    let digits = &digits[..digits.bytes().take_while(u8::is_ascii_digit).count()];
+    let part = |from: usize, len: usize| digits.get(from..from + len).and_then(|s| s.parse::<usize>().ok());
+    let month = part(4, 2).and_then(|m| MONTHS.get(m.wrapping_sub(1)));
+    let (Some(year), Some(month), Some(day @ 1..=31)) = (part(0, 4), month, part(6, 2)) else {
+        return value.to_string();
+    };
+    match (part(8, 2), part(10, 2)) {
+        (Some(hour @ 0..24), Some(minute @ 0..60)) => format!("{day} {month} {year}, {hour:02}:{minute:02}"),
+        _ => format!("{day} {month} {year}"),
     }
 }
 
@@ -369,6 +387,21 @@ impl Drop for Document {
                 drop(Box::from_raw(self.form_info));
             }
             drop(Box::from_raw(self.access));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::readable_date;
+
+    #[test]
+    fn dates_as_people_write_them() {
+        assert_eq!(readable_date("D:20261229223619+05'30'"), "29 Dec 2026, 22:36");
+        assert_eq!(readable_date("D:20060102"), "2 Jan 2006");
+        assert_eq!(readable_date("20060102150405Z"), "2 Jan 2006, 15:04");
+        for odd in ["D:2006", "D:20061399", "Tuesday", "", "D:é2006"] {
+            assert_eq!(readable_date(odd), odd);
         }
     }
 }
