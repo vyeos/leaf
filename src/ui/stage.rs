@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use gpui::{prelude::*, *};
 
-use super::text::{Face, cut_to_width, text_width};
+use super::text::text_width;
 use crate::family::focus::{control, ring};
-use crate::family::kit::{self, Kind, button, heading, hint, icon, mono, path_tip};
+use crate::family::kit::{self, Kind, button, heading, hint, icon, mono, one_line, path_tip};
 use crate::family::panel::Page;
 use crate::settings::Settings;
 use crate::theme::{self, r};
@@ -116,20 +116,11 @@ const GAP: f32 = 10.;
 fn recent_row(i: usize, path: PathBuf, width: f32, window: &Window, cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
     /// Narrowest folder worth showing; below this only the name shows.
     const MIN_DIR: f32 = 48.;
-    let (ui, small) = (Face::ui(FontWeight::NORMAL), Face::mono(11.));
 
     let full = path.display().to_string();
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let dir = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
-    let name_w = text_width(window, &name, &ui);
-    let (name, dir) = if name_w > width {
-        (cut_to_width(window, &name, &ui, width), String::new())
-    } else if width - name_w - GAP >= MIN_DIR {
-        let dir = cut_to_width(window, &dir, &small, width - name_w - GAP);
-        (name, dir)
-    } else {
-        (name, String::new())
-    };
+    let room = width - text_width(window, &name, FontWeight::NORMAL) - GAP;
 
     control(div().id(("recent", i)), ring(0., RECENT_PAD))
         .flex_none()
@@ -145,10 +136,9 @@ fn recent_row(i: usize, path: PathBuf, width: f32, window: &Window, cx: &mut Con
         .active(|s| s.bg(theme::active()))
         .tooltip(path_tip(full))
         .child(icon("page-text", 16., theme::text_muted()))
-        .child(div().flex_none().whitespace_nowrap().child(name))
-        .when(!dir.is_empty(), |d| {
-            let dir = mono(11.).flex_none().whitespace_nowrap().text_color(theme::text_faint()).child(dir);
-            d.child(div().flex_1().flex().justify_end().child(dir))
+        .child(one_line(name))
+        .when(!dir.is_empty() && room >= MIN_DIR, |d| {
+            d.child(mono(11.).flex_1().min_w_0().truncate().text_right().text_color(theme::text_faint()).child(dir))
         })
         .on_click(cx.listener(move |this, _, window, cx| this.open_path(path.clone(), None, window, cx)))
 }

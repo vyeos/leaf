@@ -93,7 +93,7 @@ src/
     overlays.rs     dialogs: properties, password; Settings
     print_dialog.rs Leaf's own print dialog, for Linux desktops without one
     scrollbar.rs    the scroll bars
-    text.rs         measuring a line of text and cutting it short
+    text.rs         how wide a line of text will be
   family/         shared with Still and Reel: the look, the widgets, Settings, updates
   theme.rs        the shared look, plus the tints over the pages and Leaf's sizes
   platform.rs     app id, macOS menu and Dock icon, file URLs to paths
@@ -344,7 +344,7 @@ itself in as `family::AppInfo` (`main.rs`).
   messages, the empty and error screens.
 - `focus.rs`: which part of the window has the keys: Tab between the controls,
   dialogs that keep them (`focus::keep`), and the content getting them back.
-  GPUI 0.2 has no support for screen readers; 0.3, which Leaf uses, does.
+  GPUI has support for screen readers since 0.3, not used here yet.
 - `menu.rs`: the right-click menu. An app passes rows to `menu::show`;
   `kit::window_root` draws it, and it swallows every key while it is open.
 - `icons/` and `icons.rs`: the icons, and the list that puts them in the binary.
@@ -393,10 +393,7 @@ window subscribes to it, so a second window doesn't start its own update checks.
   `rfd::AsyncFileDialog` awaited in `cx.spawn_in`, never the blocking
   `rfd::FileDialog`: a blocking dialog spins a nested message loop that
   re-enters the window while the view is mid-update, which aborted the app.
-  The dialog is parented to Leaf's window so it can't open behind it. gpui
-  0.2 panics when asked for a Windows display handle, which rfd's
-  `set_parent` always does, so `DialogParent` answers that one itself and
-  passes the window handle through.
+  The dialog is parented to Leaf's window so it can't open behind it.
 
 ## Build profile
 

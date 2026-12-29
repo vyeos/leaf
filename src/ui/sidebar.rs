@@ -6,10 +6,9 @@ use gpui::{prelude::*, *};
 use super::document_view::paint_layers;
 use super::list_stop::step;
 use super::scrollbar::{ScrollTarget, scrollbar};
-use super::text::{Face, cut_to_width};
 use crate::family::focus::control;
-use crate::family::kit::{icon, mono, segment, segments};
-use crate::theme::{self, fs, r, size};
+use crate::family::kit::{icon, mono, one_line, segment, segments};
+use crate::theme::{self, r, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
     layout::{THUMB_GAP, THUMB_PAD, THUMB_SIDE_INSET},
@@ -23,7 +22,7 @@ const ROW_PAD: f32 = 10.;
 const LIST_PAD: f32 = 10.;
 
 impl PdfViewer {
-    pub(crate) fn render_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .relative()
             .w(px(self.frame.sidebar))
@@ -39,7 +38,7 @@ impl PdfViewer {
             .child(self.render_sidebar_tabs(cx))
             .child(match self.sidebar_tab {
                 SidebarTab::Thumbnails => self.render_thumbnails(cx).into_any_element(),
-                SidebarTab::Outline => self.render_outline(window, cx).into_any_element(),
+                SidebarTab::Outline => self.render_outline(cx).into_any_element(),
             })
             .child(self.render_resize_handle(cx))
     }
@@ -177,7 +176,7 @@ impl PdfViewer {
             .children(scrollbar(&self.thumb_scroll_handle, ScrollTarget::Thumbs, Axis::Vertical, false, dragging, cx))
     }
 
-    fn render_outline(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_outline(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = |text: &'static str| div().flex_1().px(px(14.)).py(px(8.)).text_color(theme::text_faint()).child(text);
         let Some(doc) = &self.doc else {
             return empty("Open a PDF to see its outline.").into_any_element();
@@ -202,10 +201,6 @@ impl PdfViewer {
             let is_current = current == Some(i);
             let page = item.page_index;
             let indent = item.depth as f32 * 14.;
-            let number_w = page.map_or(0., |p| 8. + (p + 1).to_string().len() as f32 * f32::from(fs(11.)) * 0.6);
-            let weight = if is_current { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-            let width = self.frame.sidebar - 1. - LIST_PAD * 2. - ROW_PAD * 2. - indent - number_w;
-            let title = cut_to_width(window, &item.title, &Face::ui(weight), width);
             let row = div().id(("outline", i));
             let row = if page.is_some() {
                 control(row, move |s| {
@@ -236,7 +231,7 @@ impl PdfViewer {
                         this.go_to_page(p, window, cx);
                     }
                 }))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(title))
+                .child(one_line(item.title.clone()).flex_1())
                 .when_some(page, |el, p| {
                     el.child(
                         mono(11.)

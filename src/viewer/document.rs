@@ -8,31 +8,10 @@ use crate::{
 };
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
-use raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
-};
 use std::{path::PathBuf, time::Duration};
 
 /// Opening a file is only mentioned once it takes this long.
 const SLOW_OPENING: Duration = Duration::from_millis(250);
-
-/// Our window, as the parent rfd wants for a dialog. GPUI's Windows window
-/// panics when asked for a display handle (`unimplemented!()` in gpui 0.2),
-/// which rfd's `set_parent` always does, so on Windows answer that one with
-/// the platform's only display handle and pass the rest through.
-pub(super) struct DialogParent<'a>(pub(super) &'a Window);
-
-impl HasWindowHandle for DialogParent<'_> {
-    fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
-        HasWindowHandle::window_handle(self.0)
-    }
-}
-
-impl HasDisplayHandle for DialogParent<'_> {
-    fn display_handle(&self) -> std::result::Result<DisplayHandle<'_>, HandleError> {
-        if cfg!(windows) { Ok(DisplayHandle::windows()) } else { HasDisplayHandle::display_handle(self.0) }
-    }
-}
 
 /// A file the engine is opening. It starts at once, so this can be made before
 /// there is a window to show it.
@@ -56,7 +35,7 @@ impl PdfViewer {
         // while this view is mid-update, which crashed the app.
         let mut dialog = rfd::AsyncFileDialog::new()
             .add_filter("PDF documents", &["pdf"])
-            .set_parent(&DialogParent(window));
+            .set_parent(window);
         if let Some(dir) = self.doc.as_ref().and_then(|d| d.path.parent()) {
             dialog = dialog.set_directory(dir);
         }

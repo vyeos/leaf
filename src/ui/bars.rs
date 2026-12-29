@@ -8,10 +8,9 @@
 use gpui::{prelude::*, *};
 
 use super::input::field_around;
-use super::text::{Face, cut_to_width};
 use crate::family::kit::{
     self, BAR_H, ISLAND_GAP, ISLAND_H, Kind, button, group, icon_button, menu, menu_heading, menu_row, menu_separator,
-    mono, popover, tip,
+    mono, one_line, popover, tip,
 };
 use crate::pdf::PageTone;
 use crate::theme::{self, fs, r};
@@ -276,14 +275,11 @@ impl PdfViewer {
     /// Where the link under the pointer leads, or "12 characters selected", in
     /// the corner of the pages. It lets the pointer through, so a selection can
     /// be dragged under it.
-    pub(crate) fn render_note(&self, window: &Window) -> Option<Div> {
+    pub(crate) fn render_note(&self) -> Option<Div> {
         let cover = self.frame.controls_cover();
         let area_w = self.frame.page_area().0;
         let (text, beside) = match self.hovered_link_note() {
-            Some(link) => {
-                let room = area_w - ISLAND_GAP * 2. - NOTE_PAD * 2. - 2.;
-                (cut_to_width(window, &link, &Face::mono(NOTE_SIZE), room), cover == 0.)
-            }
+            Some(link) => (link, cover == 0.),
             None => {
                 let n = self.selected_text()?.chars().count();
                 let text = format!("{n} {} selected", if n == 1 { "character" } else { "characters" });
@@ -295,17 +291,17 @@ impl PdfViewer {
                 .absolute()
                 .left(px(ISLAND_GAP))
                 .bottom(px(if beside { ISLAND_GAP } else { cover }))
+                .max_w(px(area_w - ISLAND_GAP * 2.))
                 .h(px(28.))
                 .px(px(NOTE_PAD))
                 .flex()
                 .items_center()
-                .whitespace_nowrap()
                 .rounded(r(9.))
                 .bg(theme::elevated())
                 .border_1()
                 .border_color(theme::border_strong())
                 .text_color(theme::text_muted())
-                .child(text),
+                .child(one_line(text)),
         )
     }
 }
