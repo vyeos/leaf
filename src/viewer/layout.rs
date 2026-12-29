@@ -18,10 +18,16 @@ pub const PAGE_PADDING: f32 = 24.0;
 /// Between islands.
 pub const ISLANDS_APART: f32 = 8.0;
 
-/// Thumbnail card geometry (sidebar).
-pub const THUMB_PAD: f32 = 6.0;
-pub const THUMB_GAP: f32 = 6.0;
+/// Thumbnails in the sidebar: each on a card, with its page's number under it.
+pub const THUMB_PAD: f32 = 10.0;
+pub const THUMB_SIDE_PAD: f32 = 20.0;
+pub const THUMB_GAP: f32 = 2.0;
+/// Beside the cards.
 pub const THUMB_SIDE_INSET: f32 = 10.0;
+/// The number's own height, before the theme's text size, and what is above
+/// and below it.
+pub const THUMB_NUMBER_H: f32 = 18.0;
+pub const THUMB_NUMBER_GAP: f32 = 6.0;
 /// Thumbnail renders are rounded up to a multiple of this many device pixels,
 /// so resizing the sidebar re-renders only when it grows past a step.
 pub const THUMB_RENDER_STEP: f32 = 40.0;
@@ -207,6 +213,11 @@ impl Layout {
     }
 }
 
+/// A thumbnail's card without the page: the space above it and its number.
+fn thumb_around() -> f32 {
+    THUMB_PAD + THUMB_NUMBER_GAP * 2.0 + f32::from(theme::fs(THUMB_NUMBER_H))
+}
+
 /// What a [`Layout`] depends on.
 #[derive(Clone, Copy, PartialEq)]
 pub struct LayoutKey {
@@ -281,7 +292,7 @@ impl PdfViewer {
 
     /// Width of a thumbnail image in the sidebar.
     pub(crate) fn thumb_width(&self) -> f32 {
-        (self.sidebar_shown_width(self.frame.window.0) - THUMB_SIDE_INSET * 2.0 - THUMB_PAD * 2.0).max(60.0)
+        (self.sidebar_shown_width(self.frame.window.0) - (THUMB_SIDE_INSET + THUMB_SIDE_PAD) * 2.0).max(60.0)
     }
 
     /// Width in device pixels to render thumbnails at: the sidebar's, rounded
@@ -298,7 +309,7 @@ impl PdfViewer {
     }
 
     pub(crate) fn thumb_card_height(&self, doc: &OpenDocument, page_index: usize) -> f32 {
-        self.thumb_image_height(doc, page_index) + THUMB_PAD * 2.0
+        self.thumb_image_height(doc, page_index) + thumb_around()
     }
 
     pub(crate) fn thumb_y_offset(&self, page_index: usize) -> f32 {
@@ -306,7 +317,7 @@ impl PdfViewer {
             return 0.0;
         };
         let page = page_index.min(doc.page_count());
-        doc.heights_above[page] as f32 * self.thumb_width() + page as f32 * (THUMB_PAD * 2.0 + THUMB_GAP)
+        doc.heights_above[page] as f32 * self.thumb_width() + page as f32 * (thumb_around() + THUMB_GAP)
     }
 
     /// First and last thumbnail worth drawing, with a few spare each side.

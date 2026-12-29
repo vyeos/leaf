@@ -1,7 +1,7 @@
 //! The scrollable page area: only pages near the viewport are built, each
 //! placed absolutely from the precomputed [`Layout`].
 
-use super::scrollbar::{ScrollTarget, scrollbar};
+use super::scrollbar::{ScrollTarget, page_beside, scrollbar};
 use crate::{
     family::kit,
     pdf::{NormRect, PageTone},
@@ -99,6 +99,9 @@ impl PdfViewer {
             )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Horizontal, both, drag_h, cx))
+            .when(drag_v, |d| {
+                d.children(page_beside(&self.scroll_handle, both, self.current_page, self.page_count()))
+            })
             // Ctrl + wheel zoom. Registered in the capture phase so the scroll
             // area never sees the event and doesn't scroll at the same time.
             .child(

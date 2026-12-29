@@ -30,9 +30,9 @@ impl PageTone {
 
     pub fn label(self) -> &'static str {
         match self {
-            PageTone::Light => "Light page",
-            PageTone::Dark => "Dark page",
-            PageTone::Sepia => "Sepia page",
+            PageTone::Light => "Light",
+            PageTone::Dark => "Dark",
+            PageTone::Sepia => "Sepia",
         }
     }
 
@@ -55,6 +55,12 @@ impl PageTone {
             PageTone::Dark => 0x1F1F22,
             PageTone::Sepia => 0xF4ECD8,
         }
+    }
+
+    /// Colour black text takes in this tone.
+    pub fn ink_rgb(self) -> u32 {
+        let [b, g, r, _] = self.pixel([0, 0, 0, 0xFF]);
+        u32::from_be_bytes([0, r, g, b])
     }
 
     /// One BGRA pixel in this tone.

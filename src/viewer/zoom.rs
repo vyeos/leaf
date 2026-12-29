@@ -11,8 +11,8 @@ use std::time::Duration;
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 4.0;
 
-/// Choices offered in the zoom menu.
-pub const ZOOM_PRESETS: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+/// Choices offered in the zoom menu, beside fitting the page and its actual size.
+pub const ZOOM_PRESETS: [f32; 6] = [0.5, 0.75, 1.25, 1.5, 2.0, 3.0];
 
 /// Stops used by the zoom in/out buttons and Ctrl +/−.
 const ZOOM_STEPS: [f32; 15] = [

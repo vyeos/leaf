@@ -13,7 +13,7 @@ use crate::viewer::{DraggedTab, PdfViewer, layout::ISLANDS_APART};
 
 impl PdfViewer {
     pub(crate) fn render_titlebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = cluster().child(self.render_open_files(window, cx));
+        let left = self.render_open_files(window, cx).occlude();
         let right = div()
             .flex()
             .items_center()
@@ -46,8 +46,6 @@ impl PdfViewer {
             .gap(px(8.))
             .occlude()
             .bg(theme::elevated())
-            .border_b_1()
-            .border_color(theme::border())
             .child(left)
             .child(right)
     }
@@ -58,10 +56,11 @@ impl PdfViewer {
         div()
             .flex()
             .items_center()
-            .gap(px(2.))
+            .gap(px(4.))
             .min_w_0()
+            // Never in the accent: whether it is open can be seen.
             .child(
-                icon_button("toggle-sidebar", "sidebar", has_doc && self.sidebar_open, has_doc)
+                icon_button("toggle-sidebar", "sidebar", false, has_doc)
                     .tooltip(tip("Sidebar", Some(&keys("Ctrl B"))))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )

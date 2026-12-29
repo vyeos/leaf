@@ -4,6 +4,7 @@
 
 use gpui::{prelude::*, *};
 
+use crate::family::kit;
 use crate::theme;
 use crate::viewer::PdfViewer;
 
@@ -23,9 +24,11 @@ pub struct ScrollDrag {
     pub grab: f32,
 }
 
-/// Width of the bar's hit area; the thumb itself is narrower.
-const BAR: f32 = 10.;
+/// Width of the bar's hit area. The thumb itself is narrower, and wider with the
+/// pointer on the bar.
+const BAR: f32 = 12.;
 const THUMB: f32 = 4.;
+const THUMB_HELD: f32 = 7.;
 const MIN_THUMB: f32 = 24.;
 const PAD: f32 = 2.;
 
@@ -93,16 +96,18 @@ pub fn scrollbar(
     both: bool,
     dragging: bool,
     cx: &mut Context<PdfViewer>,
-) -> Option<impl IntoElement + use<>> {
+) -> Option<Stateful<Div>> {
     let geo = geometry(handle, axis, both)?;
     let vertical = axis == Axis::Vertical;
-    let id = (if vertical { "vbar" } else { "hbar" }, target as usize);
+    let id = ElementId::from((if vertical { "vbar" } else { "hbar" }, target as usize));
+    let group = SharedString::from(format!("{id}"));
     let thumb_at = PAD + geo.thumb_pos;
     let thumb_color = if dragging { theme::text_faint() } else { theme::track() };
 
     Some(
         div()
             .id(id)
+            .group(group.clone())
             .absolute()
             .occlude()
             .map(|d| if vertical { d.top_0().bottom_0().right_0().w(px(BAR)) } else { d.left_0().right_0().bottom_0().h(px(BAR)) })
@@ -124,16 +129,46 @@ pub fn scrollbar(
                     .absolute()
                     .rounded(theme::pill())
                     .bg(thumb_color)
-                    .hover(|s| s.bg(theme::text_faint()))
                     .map(|d| {
-                        let side = px(PAD);
-                        if vertical {
-                            d.top(px(thumb_at)).h(px(geo.thumb_len)).right(side).w(px(THUMB))
+                        let (side, width) = (px(PAD), px(if dragging { THUMB_HELD } else { THUMB }));
+                        let held = move |s: StyleRefinement| {
+                            let s = s.bg(theme::text_faint());
+                            if vertical { s.w(px(THUMB_HELD)) } else { s.h(px(THUMB_HELD)) }
+                        };
+                        let d = if vertical {
+                            d.top(px(thumb_at)).h(px(geo.thumb_len)).right(side).w(width)
                         } else {
-                            d.left(px(thumb_at)).w(px(geo.thumb_len)).bottom(side).h(px(THUMB))
-                        }
+                            d.left(px(thumb_at)).w(px(geo.thumb_len)).bottom(side).h(width)
+                        };
+                        d.group_hover(group, held)
                     }),
             ),
+    )
+}
+
+/// Beside the pages' thumb while it is dragged: which page that is, as they go
+/// by too fast to tell.
+pub fn page_beside(handle: &ScrollHandle, both: bool, page: usize, count: usize) -> Option<Div> {
+    const H: f32 = 28.;
+    let geo = geometry(handle, Axis::Vertical, both)?;
+    let middle = PAD + geo.thumb_pos + geo.thumb_len / 2.;
+    let top = (middle - H / 2.).clamp(PAD, (geo.track_len - H).max(PAD));
+    Some(
+        kit::mono(12.)
+            .absolute()
+            .top(px(top))
+            .right(px(BAR + 8.))
+            .h(px(H))
+            .px(px(11.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .rounded(theme::r(theme::round::ROW))
+            .bg(theme::elevated())
+            .border_1()
+            .border_color(theme::border_strong())
+            .child((page + 1).to_string())
+            .child(div().text_color(theme::text_faint()).child(format!("/ {count}"))),
     )
 }
 

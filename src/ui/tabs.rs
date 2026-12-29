@@ -9,7 +9,7 @@ use super::text::text_width;
 use crate::family::focus::control;
 use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, one_line, path_tip, popover, tip};
 use crate::family::panel::update_button;
-use crate::theme::{self, r};
+use crate::theme::{self, fs, r, round};
 use crate::viewer::keys::keys;
 use crate::viewer::{DraggedTab, MenuKind, PdfViewer};
 
@@ -20,16 +20,21 @@ const TAB_MAX_W: f32 = 220.;
 /// the chevron, with the gaps between.
 const TAB_AROUND: f32 = 41.;
 const CHEVRON: f32 = 17.;
-const TAB_GAP: f32 = 2.;
+const TAB_GAP: f32 = 4.;
 /// The title bar without the tabs: the sidebar's toggle and the new-tab
 /// button, the app's actions, the window's own buttons, and a stretch left
 /// empty to drag the window by.
-const AROUND_TABS: f32 = 8. + 66. + 40. + 112. + 138.;
+const AROUND_TABS: f32 = 8. + 68. + 40. + 112. + 138.;
 /// The update button, while there is one.
 const UPDATE_W: f32 = 150.;
 
 /// What an empty tab is called.
 const NEW_TAB: &str = "New tab";
+
+/// The widest a tab gets: more with larger text, to show as much of a name.
+fn max_w() -> Pixels {
+    fs(TAB_MAX_W).max(px(TAB_MAX_W))
+}
 
 /// `widths`, the widest cut back until they fit in `room` or reach `min`.
 fn shrink_to_fit(widths: &[f32], room: f32, min: f32) -> Vec<f32> {
@@ -53,10 +58,10 @@ fn shrink_to_fit(widths: &[f32], room: f32, min: f32) -> Vec<f32> {
 pub fn tab_drag_preview(title: SharedString) -> impl IntoElement {
     kit::surface()
         .h(px(TAB_H))
-        .max_w(px(TAB_MAX_W))
+        .max_w(max_w())
         .px(px(10.))
         .justify_center()
-        .rounded(r(9.))
+        .rounded(r(round::ROW))
         .font_weight(FontWeight::MEDIUM)
         .child(div().min_w_0().truncate().child(title))
 }
@@ -119,7 +124,7 @@ impl PdfViewer {
             let name = self.tab_title(i).unwrap_or_else(|| NEW_TAB.into());
             text_width(window, &name, FontWeight::MEDIUM) + 1. + self.around_name(i)
         };
-        let names: Vec<f32> = (0..self.tabs.len()).map(|i| name_w(i).ceil().clamp(TAB_MIN_W, TAB_MAX_W)).collect();
+        let names: Vec<f32> = (0..self.tabs.len()).map(|i| name_w(i).ceil().clamp(TAB_MIN_W, f32::from(max_w()))).collect();
         let update = if update_button(&self.family, cx).is_some() { UPDATE_W } else { 0. };
         let room = if self.frame.fullscreen { self.frame.page_area().0 } else { self.frame.window.0 };
         shrink_to_fit(&names, room - AROUND_TABS - update - TAB_GAP * names.len() as f32, TAB_MIN_W)
@@ -148,7 +153,7 @@ impl PdfViewer {
             .items_center()
             .justify_center()
             .size(px(20.))
-            .rounded(r(6.))
+            .rounded(r(round::CHIP))
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover()))
             // Shown on the active tab and on hover, so the row stays quiet.
@@ -190,21 +195,21 @@ impl PdfViewer {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(r(9.))
+            .rounded(r(round::ROW))
             .occlude()
             .cursor_pointer()
             // The dragged tab leaves a faint copy where it will land.
             .when(self.dragging_tab == Some(id), |d| d.opacity(0.35))
             .map(|d| {
                 if active {
-                    d.bg(theme::active()).text_color(if has_info { theme::text() } else { theme::text_muted() })
+                    d.bg(theme::active()).text_color(theme::text())
                 } else {
                     d.text_color(theme::text_muted()).hover(|s| s.bg(theme::hover()).text_color(theme::text()))
                 }
             })
             .child(one_line(title).flex_1().font_weight(FontWeight::MEDIUM))
             .when(has_info, |d| {
-                d.child(icon("down", 12., if info_open { theme::accent() } else { theme::text_faint() }))
+                d.child(icon("down", 12., if info_open { theme::text() } else { theme::text_faint() }))
             })
             .child(close)
             .map(|d| match path {

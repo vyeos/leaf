@@ -73,7 +73,8 @@ impl Render for PdfViewer {
                 div()
                     .id("drop-ring")
                     .absolute()
-                    .inset_0()
+                    .inset(px(size::DROP_GAP))
+                    .rounded(theme::r(theme::round::CARD))
                     .border(px(size::DROP_EDGE))
                     .border_color(gpui::transparent_black())
                     .drag_over::<ExternalPaths>(|style, _, _, _| {
@@ -136,6 +137,25 @@ impl Render for PdfViewer {
     }
 }
 
+/// Rounds the stage's corner between the title bar and the sidebar, by painting
+/// what is outside of it in their color: a page can't be clipped to a round box.
+fn inner_corner() -> impl IntoElement {
+    let radius = theme::r(theme::round::CARD);
+    // A border that reaches the square corner past the round one.
+    let edge = radius * 0.5;
+    div().absolute().top_0().left_0().size(radius).overflow_hidden().child(
+        div()
+            .absolute()
+            .top(-edge)
+            .left(-edge)
+            .size(radius * 3. + edge)
+            .rounded_tl(radius + edge)
+            .border_t(edge)
+            .border_l(edge)
+            .border_color(theme::window()),
+    )
+}
+
 /// Pointer moves and releases anywhere in the window, whatever they are over:
 /// an island in the way must not stop a drag.
 fn watch_pointer(cx: &mut Context<PdfViewer>) -> impl IntoElement + use<> {
@@ -188,6 +208,7 @@ impl PdfViewer {
             } else {
                 self.render_stage_state(cx).into_any_element()
             })
+            .when(frame.sidebar > 0. && frame.islands && !frame.fullscreen, |d| d.child(inner_corner()))
             .children(if has_doc { self.render_note() } else { None })
             .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {
                 let controls = self.render_controls(window, cx);
@@ -265,9 +286,13 @@ impl PdfViewer {
         }
         // The pages may have moved under the pointer.
         self.find_hovered_link(window.mouse_position());
-        // Drawn for the first time in this frame, the list knows its height in
+        // Drawn for the first time in this frame, the lists know their height in
         // the next.
-        if self.thumb_to_reveal.is_some() {
+        let outline_waits = self.sidebar_open
+            && self.sidebar_tab == SidebarTab::Outline
+            && self.outline_scroll_handle.bounds().size.height <= px(0.)
+            && self.doc.as_ref().is_some_and(|d| d.outline.as_ref().is_some_and(|o| !o.is_empty()));
+        if self.thumb_to_reveal.is_some() || outline_waits {
             window.request_animation_frame();
         }
     }

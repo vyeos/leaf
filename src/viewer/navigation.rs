@@ -3,7 +3,7 @@
 
 use super::{
     PdfViewer, SidebarTab, ViewMode,
-    layout::{PAGE_GAP, THUMB_GAP},
+    layout::PAGE_GAP,
 };
 use crate::theme::size;
 use gpui::*;
@@ -134,7 +134,8 @@ impl PdfViewer {
             self.thumb_to_reveal = Some(page_index);
             return;
         }
-        let margin = THUMB_GAP * 4.0;
+        // Some of the pages beside it, to go on from.
+        let margin = 24.0;
         let new_scroll = if top < scroll + margin {
             (top - margin).max(0.0)
         } else if bottom > scroll + vh - margin {
@@ -146,6 +147,28 @@ impl PdfViewer {
             .set_offset(point(px(0.0), px(-new_scroll)));
     }
 
+    /// Scrolls the outline to the section being read once that is another one,
+    /// and leaves it where the reader puts it until then.
+    pub(crate) fn follow_outline(&mut self, current: Option<usize>, count: usize, row: f32) {
+        let view: f32 = self.outline_scroll_handle.bounds().size.height.into();
+        if current == self.outline_shown || view <= 0.0 {
+            return;
+        }
+        self.outline_shown = current;
+        let Some(current) = current else { return };
+        let (top, scroll) = (current as f32 * row, -f32::from(self.outline_scroll_handle.offset().y));
+        // Two rows of what is before and after it.
+        let to = if top < scroll + row * 2.0 {
+            (top - row * 2.0).max(0.0)
+        } else if top + row * 3.0 > scroll + view {
+            (top + row * 3.0 - view).max(0.0)
+        } else {
+            return;
+        };
+        let to = to.min((count as f32 * row - view).max(0.0));
+        self.outline_scroll_handle.set_offset(point(px(0.0), px(-to)));
+    }
+
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         // With nothing open there is nothing to list, so the sidebar stays hidden.
         if !self.has_document() {
@@ -153,6 +176,7 @@ impl PdfViewer {
         }
         self.sidebar_open = !self.sidebar_open;
         if self.sidebar_open {
+            self.outline_shown = None;
             self.reveal_thumbnail(self.current_page);
         }
         self.save_soon(cx);
@@ -161,6 +185,7 @@ impl PdfViewer {
 
     pub(crate) fn set_sidebar_tab(&mut self, tab: SidebarTab, cx: &mut Context<Self>) {
         self.sidebar_tab = tab;
+        self.outline_shown = None;
         self.reveal_thumbnail(self.current_page);
         cx.notify();
     }

@@ -4,7 +4,7 @@
 use gpui::{prelude::*, *};
 
 use super::input::text_field;
-use crate::family::kit::{Kind, button, dialog, dialog_layer, dialog_title, hint, icon};
+use crate::family::kit::{Kind, button, card, dialog, dialog_layer, dialog_title, hint, icon, mono, one_line};
 use crate::theme::{self, fs};
 use crate::viewer::{Overlay, PdfViewer, keys::keys};
 
@@ -14,7 +14,7 @@ impl PdfViewer {
             Overlay::Settings => return Some(self.family.clone().into_any_element()),
             #[cfg(target_os = "linux")]
             Overlay::Print => self.render_print_dialog(window, cx)?,
-            Overlay::Properties(rows) => self.render_properties(rows, cx),
+            Overlay::Properties(cards) => self.render_properties(cards, cx),
             Overlay::Password { path, error } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.render_password(name, error.clone(), window, cx)
@@ -33,14 +33,12 @@ impl PdfViewer {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         dialog("password", 400.)
-            .child(dialog_title("Password required"))
             .child(
                 div()
-                    .line_height(fs(20.))
-                    .text_color(theme::text_muted())
-                    .child(format!("{name} is protected. Enter its password to open it.")),
+                    .child(dialog_title("This PDF is locked"))
+                    .child(mono(12.).mt(px(3.)).line_height(fs(18.)).text_color(theme::text_muted()).child(one_line(name))),
             )
-            .child(text_field(&self.password_input, window, cx).mt(px(4.)))
+            .child(text_field(&self.password_input, window, cx).mt(px(6.)))
             .children(error.map(error_line))
             .child(
                 buttons()
@@ -57,24 +55,33 @@ impl PdfViewer {
             )
     }
 
-    fn render_properties(&self, rows: &[(&'static str, String)], cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The file on one card, what the document says about itself on another.
+    fn render_properties(&self, cards: &[Vec<(&'static str, String)>; 2], cx: &mut Context<Self>) -> Stateful<Div> {
+        let row = |(name, value): &(&'static str, String)| {
+            div()
+                .flex_none()
+                .py(px(5.))
+                .flex()
+                .items_start()
+                .gap(px(14.))
+                .line_height(fs(18.))
+                .child(div().flex_none().w(fs(84.)).text_color(theme::text_faint()).child(*name))
+                .child(div().flex_1().min_w_0().child(value.clone()))
+        };
+        let cards = cards.iter().filter(|rows| !rows.is_empty());
+        let cards: Vec<_> = cards.map(|rows| card().flex_none().children(rows.iter().map(row))).collect();
         dialog("properties", 460.)
             .child(dialog_title("Document properties"))
             .child(
-                div().id("properties-rows").min_h_0().overflow_y_scroll().flex().flex_col().children(
-                    rows.iter().enumerate().map(|(i, (name, value))| {
-                        div()
-                            .flex_none()
-                            .py(px(7.))
-                            .flex()
-                            .items_start()
-                            .gap(px(14.))
-                            .line_height(fs(18.))
-                            .when(i > 0, |d| d.border_t_1().border_color(theme::border()))
-                            .child(div().flex_none().w(fs(96.)).text_color(theme::text_faint()).child(*name))
-                            .child(div().flex_1().min_w_0().child(value.clone()))
-                    }),
-                ),
+                div()
+                    .id("properties-rows")
+                    .mt(px(4.))
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .children(cards),
             )
             .child(
                 buttons().child(

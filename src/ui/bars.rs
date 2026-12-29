@@ -8,12 +8,13 @@
 use gpui::{prelude::*, *};
 
 use super::input::field_around;
+use crate::family::focus::{control, ring};
 use crate::family::kit::{
     self, BAR_H, ISLAND_GAP, ISLAND_H, Kind, button, group, icon_button, menu, menu_heading, menu_row, menu_separator,
     mono, one_line, popover, tip,
 };
 use crate::pdf::PageTone;
-use crate::theme::{self, fs, r};
+use crate::theme::{self, fs, r, round};
 use crate::viewer::keys::keys;
 use crate::viewer::zoom::ZOOM_PRESETS;
 use crate::viewer::{MenuKind, PdfViewer, ViewMode, ZoomMode};
@@ -23,6 +24,12 @@ const NOTE_BESIDE_W: f32 = 900.;
 /// The note's text size, and the space beside it.
 const NOTE_SIZE: f32 = 11.5;
 const NOTE_PAD: f32 = 10.;
+/// Narrowest page area with room for all the controls on one row, at the usual
+/// text size. With less, the zoom keeps its menu and its keys but not its buttons.
+const ALL_CONTROLS_W: f32 = 456.;
+/// The view menu's choices, side by side: how wide one is, and the picture in it.
+const TILE_W: f32 = 82.;
+const TILE_PICTURE_H: f32 = 44.;
 
 impl PdfViewer {
     pub(crate) fn render_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -88,12 +95,25 @@ impl PdfViewer {
                                     cx.listener(|this, _, window, cx| this.focus_page_input(window, cx)),
                                 )
                             })
+                            // Plain text among the buttons, until it is typed into.
+                            .when(!editing, |d| {
+                                d.bg(gpui::transparent_black()).hover(|s| s.bg(theme::hover())).cursor_pointer()
+                            })
                             .justify_center()
-                            .min_w(px(digit_w * (digits * 2. + 2.) + 30.))
+                            .min_w(px(digit_w * (digits * 2. + 2.) + 24.))
                             .font_family(theme::mono_font())
                             .text_size(fs(12.))
                             .child(div().w(px(digit_w * typed + 4.)).h_full().child(self.page_input.clone()))
-                            .child(div().flex_none().text_color(theme::text_faint()).child(format!("/ {count}"))),
+                            .child(
+                                // As far from the line as the page's number is.
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .gap(px(4.))
+                                    .text_color(theme::text_faint())
+                                    .child("/")
+                                    .child(count.to_string()),
+                            ),
                     ),
             )
             .child(
@@ -105,6 +125,7 @@ impl PdfViewer {
 
     fn render_zoom_group(&self, cx: &mut Context<Self>) -> Div {
         let open = self.open_menu == Some(MenuKind::Zoom);
+        let steps = self.frame.page_area().0 >= f32::from(fs(ALL_CONTROLS_W)).max(ALL_CONTROLS_W);
         let level = button("zoom-menu", format!("{:.0}%", self.zoom * 100.0), Kind::Quiet, true)
             .min_w(fs(54.))
             .px(px(6.))
@@ -115,23 +136,21 @@ impl PdfViewer {
             .when(open, |d| d.bg(theme::active()).text_color(theme::text()))
             .when(!open, |d| d.tooltip(tip(format!("Zoom: {}", self.zoom_mode.label()), None)))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(MenuKind::Zoom, cx)));
+        let step = |id: &'static str, name: &'static str, key: &str, by: i32| {
+            icon_button(id, id, false, true)
+                .tooltip(tip(name, Some(&keys(key))))
+                .on_click(cx.listener(move |this, _, _, cx| this.zoom_step(by, cx)))
+        };
+        let (less, more) = (step("zoom-out", "Zoom out", "Ctrl -", -1), step("zoom-in", "Zoom in", "Ctrl =", 1));
         group()
-            .child(
-                icon_button("zoom-out", "zoom-out", false, true)
-                    .tooltip(tip("Zoom out", Some(&keys("Ctrl -"))))
-                    .on_click(cx.listener(|this, _, _, cx| this.zoom_step(-1, cx))),
-            )
+            .when(steps, |d| d.child(less))
             .child(
                 div()
                     .relative()
                     .child(level)
                     .when(open, |d| d.child(above(self.render_zoom_menu(cx)))),
             )
-            .child(
-                icon_button("zoom-in", "zoom-in", false, true)
-                    .tooltip(tip("Zoom in", Some(&keys("Ctrl ="))))
-                    .on_click(cx.listener(|this, _, _, cx| this.zoom_step(1, cx))),
-            )
+            .when(steps, |d| d.child(more))
     }
 
     fn render_zoom_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -145,23 +164,40 @@ impl PdfViewer {
                 },
             ))
         };
-        let mut panel = menu("zoom-menu-panel")
+        let presets = ZOOM_PRESETS.into_iter().enumerate().map(|(i, preset)| {
+            let on = matches!(mode, ZoomMode::Custom(_)) && (zoom - preset).abs() < 0.005;
+            control(div().id(("z-preset", i)), ring(0., 0.))
+                .h(px(28.))
+                .flex_1()
+                .flex_basis(relative(0.3))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(r(round::ROW))
+                .cursor_pointer()
+                .font_family(theme::mono_font())
+                .text_size(fs(11.5))
+                .map(|d| match on {
+                    true => d.bg(theme::active()).text_color(theme::text()),
+                    false => d
+                        .bg(theme::fill())
+                        .text_color(theme::text_muted())
+                        .hover(|s| s.bg(theme::hover()).text_color(theme::text())),
+                })
+                .child(format!("{:.0}%", preset * 100.0))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_zoom_mode(ZoomMode::Custom(preset), cx);
+                    this.close_menu(cx);
+                }))
+        });
+        let presets: Vec<_> = presets.collect();
+        menu("zoom-menu-panel")
+            .w(fs(216.))
             .child(item("z-fit-width", "Fit width", ZoomMode::FitWidth, "Ctrl 2", cx))
             .child(item("z-fit-page", "Fit page", ZoomMode::FitPage, "Ctrl 0", cx))
             .child(item("z-actual", "Actual size", ZoomMode::Custom(1.0), "Ctrl 1", cx))
-            .child(menu_separator());
-        for (i, preset) in ZOOM_PRESETS.into_iter().enumerate() {
-            let checked = matches!(mode, ZoomMode::Custom(_)) && (zoom - preset).abs() < 0.005;
-            panel = panel.child(
-                menu_row(("z-preset", i), format!("{:.0}%", preset * 100.0), Some(checked), true, None).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_zoom_mode(ZoomMode::Custom(preset), cx);
-                        this.close_menu(cx);
-                    }),
-                ),
-            );
-        }
-        panel
+            .child(menu_separator())
+            .child(div().p(px(3.)).flex().flex_wrap().gap(px(4.)).children(presets))
     }
 
     fn render_view_group(&self, cx: &mut Context<Self>) -> Div {
@@ -200,36 +236,31 @@ impl PdfViewer {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(MenuKind::View, cx))),
             )
             .when(open, |d| {
+                // They stay open for a look at what was chosen: a press beside
+                // the menu closes it, like Esc.
                 let layouts: Vec<_> = ViewMode::ALL
                     .into_iter()
                     .enumerate()
                     .map(|(i, m)| {
-                        menu_row(("v-mode", i), m.label(), Some(mode == m), true, None).on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.set_view_mode(m, window, cx);
-                                this.close_menu(cx);
-                            },
-                        ))
+                        tile(("v-mode", i), m.label(), mode == m, layout_picture(m, mode == m))
+                            .on_click(cx.listener(move |this, _, window, cx| this.set_view_mode(m, window, cx)))
                     })
                     .collect();
                 let tones: Vec<_> = PageTone::ALL
                     .into_iter()
                     .enumerate()
                     .map(|(i, t)| {
-                        menu_row(("v-tone", i), t.label(), Some(tone == t), true, None).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.set_tone(t, cx);
-                                this.close_menu(cx);
-                            },
-                        ))
+                        tile(("v-tone", i), t.label(), tone == t, tone_picture(t))
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_tone(t, cx)))
                     })
                     .collect();
+                let row = || div().flex().gap(px(4.));
                 let panel = menu("view-menu-panel")
                     .child(menu_heading("Page layout"))
-                    .children(layouts)
+                    .child(row().children(layouts))
                     .child(menu_separator())
                     .child(menu_heading("Reading tone"))
-                    .children(tones);
+                    .child(row().children(tones));
                 d.child(above(panel))
             })
     }
@@ -296,7 +327,7 @@ impl PdfViewer {
                 .px(px(NOTE_PAD))
                 .flex()
                 .items_center()
-                .rounded(r(9.))
+                .rounded(r(round::ROW))
                 .bg(theme::elevated())
                 .border_1()
                 .border_color(theme::border_strong())
@@ -309,4 +340,59 @@ impl PdfViewer {
 /// `menu` over the control that opened it (its `relative()` parent).
 fn above(menu: impl IntoElement) -> impl IntoElement {
     popover(Anchor::TopRight, Anchor::BottomRight, menu)
+}
+
+/// One of a few choices that are easier to know by a picture.
+fn tile(id: impl Into<ElementId>, label: &'static str, on: bool, picture: impl IntoElement) -> Stateful<Div> {
+    control(div().id(id), |s| s.border_2().border_color(theme::accent()).pt(px(6.)))
+        .w(fs(TILE_W))
+        .pt(px(8.))
+        .pb(px(6.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(6.))
+        .rounded(r(round::ROW))
+        .cursor_pointer()
+        .text_size(fs(12.))
+        .map(|d| match on {
+            true => d.bg(theme::active()).text_color(theme::text()).font_weight(FontWeight::MEDIUM),
+            false => {
+                d.text_color(theme::text_muted()).hover(|s| s.bg(theme::hover()).text_color(theme::text()))
+            }
+        })
+        .child(div().h(px(TILE_PICTURE_H)).flex().items_center().justify_center().child(picture))
+        .child(label)
+}
+
+/// Pages as this layout puts them.
+fn layout_picture(mode: ViewMode, on: bool) -> Div {
+    let color = if on { theme::text_muted() } else { theme::text_faint().opacity(0.6) };
+    let page = move |w: f32, h: f32| div().flex_none().w(px(w)).h(px(h)).rounded(r(2.5)).bg(color);
+    let row = div().h_full().flex().items_center().justify_center().gap(px(3.));
+    match mode {
+        // The end of one, the next, and the start of the one after.
+        ViewMode::Continuous => row.flex_col().overflow_hidden().children((0..3).map(|_| page(24., 26.))),
+        ViewMode::SinglePage => row.child(page(29., 38.)),
+        ViewMode::TwoPage => row.child(page(23., 31.)).child(page(23., 31.)),
+    }
+}
+
+/// Text on a page in this tone.
+fn tone_picture(tone: PageTone) -> Div {
+    div()
+        .w(px(54.))
+        .h(px(38.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(r(round::CHIP))
+        // Paper of the menu's own color still has to show.
+        .border_1()
+        .border_color(theme::border())
+        .bg(rgb(tone.paper_rgb()))
+        .text_size(px(15.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(tone.ink_rgb()))
+        .child("Aa")
 }

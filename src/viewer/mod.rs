@@ -86,9 +86,9 @@ impl ViewMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            ViewMode::Continuous => "Continuous scroll",
+            ViewMode::Continuous => "Continuous",
             ViewMode::SinglePage => "Single page",
-            ViewMode::TwoPage => "Two-page spread",
+            ViewMode::TwoPage => "Two pages",
         }
     }
 
@@ -127,7 +127,8 @@ pub enum Overlay {
     /// The window shared with Still and Reel ([`crate::family`]), the
     /// shortcuts included.
     Settings,
-    Properties(Vec<(&'static str, String)>),
+    /// The file's own rows, and what the document says about itself.
+    Properties([Vec<(&'static str, String)>; 2]),
     /// Leaf's own print dialog: see [`crate::ui::print_dialog`].
     #[cfg(target_os = "linux")]
     Print,
@@ -214,6 +215,8 @@ pub struct PdfViewer {
     pub(crate) sidebar_tab: SidebarTab,
     /// A page whose thumbnail to scroll to once the list has been drawn.
     pub(crate) thumb_to_reveal: Option<usize>,
+    /// The section the outline was last scrolled to.
+    pub(crate) outline_shown: Option<usize>,
     pub(crate) resizing_sidebar: bool,
 
     // Drawing pages (see `rendering`)
@@ -384,6 +387,7 @@ impl PdfViewer {
             sidebar_width,
             sidebar_tab: SidebarTab::Thumbnails,
             thumb_to_reveal: None,
+            outline_shown: None,
             resizing_sidebar: false,
             engine,
             signal,

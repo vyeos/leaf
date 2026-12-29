@@ -43,10 +43,6 @@ pub fn skeleton(dark_paper: bool) -> Hsla {
 pub fn page_shadow() -> Hsla {
     hsla(0., 0., 0., if light() { 0.16 } else { 0.4 })
 }
-/// Behind white numbers on a thumbnail.
-pub fn badge() -> Hsla {
-    hsla(0., 0., 0., 0.62)
-}
 /// Around a small page: a thumbnail, a cover.
 pub fn small_page_shadow() -> Vec<BoxShadow> {
     let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow {
@@ -66,6 +62,8 @@ pub mod size {
     /// The ring drawn over the content area while a file is dragged in. It
     /// is an overlay, so it takes no room from the layout.
     pub const DROP_EDGE: f32 = 2.0;
+    /// From the window's edge to that ring.
+    pub const DROP_GAP: f32 = 8.0;
     pub const SIDEBAR_MIN_W: f32 = 170.0;
     pub const SIDEBAR_MAX_W: f32 = 420.0;
     pub const SIDEBAR_DEFAULT_W: f32 = 220.0;

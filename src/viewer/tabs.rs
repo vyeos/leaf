@@ -166,6 +166,7 @@ impl PdfViewer {
             None => self.check_recent(cx),
             Some(_) => self.drop_covers(),
         }
+        self.outline_shown = None;
         self.selection = None;
         self.press = None;
         self.is_selecting = false;

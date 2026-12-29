@@ -1,5 +1,6 @@
-//! The left sidebar: page thumbnails or the document outline, with a drag
-//! handle on its right edge to resize it.
+//! The left sidebar: page thumbnails or the document outline. It has the title
+//! bar's color, so the two frame the pages without a line. Its right edge drags
+//! to resize it.
 
 use gpui::{prelude::*, *};
 
@@ -8,18 +9,20 @@ use super::list_stop::step;
 use super::scrollbar::{ScrollTarget, scrollbar};
 use crate::family::focus::control;
 use crate::family::kit::{icon, mono, one_line, segment, segments};
-use crate::theme::{self, r, size};
+use crate::theme::{self, fs, r, round, size};
 use crate::viewer::{
     PdfViewer, SidebarTab,
-    layout::{THUMB_GAP, THUMB_PAD, THUMB_SIDE_INSET},
+    layout::{THUMB_GAP, THUMB_NUMBER_GAP, THUMB_NUMBER_H, THUMB_PAD, THUMB_SIDE_INSET},
     rendering::{Fraction, Place},
 };
 
 /// The outline's rows, and the space around and inside them.
-const ROW_H: f32 = 32.;
+const ROW_H: f32 = 30.;
 const ROW_GAP: f32 = 2.;
 const ROW_PAD: f32 = 10.;
 const LIST_PAD: f32 = 10.;
+/// A thumbnail's corners.
+const THUMB_RADIUS: f32 = 3.;
 
 impl PdfViewer {
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,8 +33,6 @@ impl PdfViewer {
             .flex_none()
             .flex()
             .flex_col()
-            .border_r_1()
-            .border_color(theme::border())
             // A press in the sidebar gives the keys back to the pages, so the
             // arrows page on after clicking a thumbnail.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.focus_handle.focus(window, cx)))
@@ -86,8 +87,7 @@ impl PdfViewer {
             let image = self.cache.thumbs.get(&i).map(|(_, image)| (image.clone(), Place::Scaled(Fraction::PAGE)));
             let card = div().id(("thumb", i));
             let card = if i == stop {
-                // The accent is the current page's: the ring is told from it by the text's color.
-                control(card, |s| s.border_color(theme::text()).bg(theme::active()))
+                control(card, |s| s.border_2().border_color(theme::accent()).pt(px(THUMB_PAD - 2.)))
                     .track_focus(&self.thumb_stop.focus)
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if let Some(page) = step(&event.keystroke, i, n, false) {
@@ -101,64 +101,33 @@ impl PdfViewer {
                 card
             };
 
-            card
-                .w_full()
-                .h(px(img_h + THUMB_PAD * 2.0))
+            card.w_full()
+                .h(px(self.thumb_card_height(doc, i)))
                 .mb(px(THUMB_GAP))
-                .p(px(THUMB_PAD - 2.0))
-                .rounded(r(10.))
-                .border_2()
-                .border_color(if is_current { theme::accent() } else { gpui::transparent_black() })
-                .when(!is_current, |el| el.hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())))
+                .pt(px(THUMB_PAD))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(THUMB_NUMBER_GAP))
+                .rounded(r(round::CARD))
+                .map(|el| match is_current {
+                    true => el.bg(theme::active()),
+                    false => el.hover(|s| s.bg(theme::hover())).active(|s| s.bg(theme::active())),
+                })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.go_to_page(i, window, cx)))
                 .child(
                     div()
                         .relative()
+                        .flex_none()
                         .w(px(thumb_w))
                         .h(px(img_h))
-                        .mx_auto()
-                        .rounded(r(5.))
+                        .rounded(r(THUMB_RADIUS))
                         .bg(rgb(paper))
-                        .when_some(image, |el, image| el.child(paint_layers(vec![image], 5., cx)))
-                        // Page number, bottom-right.
-                        .child(
-                            mono(11.)
-                                .absolute()
-                                .bottom(px(5.))
-                                .right(px(5.))
-                                .px(px(6.))
-                                .rounded(r(5.))
-                                .map(|el| {
-                                    if is_current {
-                                        el.bg(theme::accent()).text_color(theme::on_accent())
-                                    } else {
-                                        el.bg(theme::badge()).text_color(gpui::white())
-                                    }
-                                })
-                                .child((i + 1).to_string()),
-                        )
-                        // Search hits on this page, top-right: a magnifier and the
-                        // count, so it can't be read as a second page number.
-                        .when(matches > 0, |el| {
-                            el.child(
-                                mono(11.)
-                                    .absolute()
-                                    .top(px(5.))
-                                    .right(px(5.))
-                                    .pl(px(4.))
-                                    .pr(px(6.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.))
-                                    .rounded(r(5.))
-                                    .bg(theme::badge())
-                                    .text_color(gpui::white())
-                                    .child(icon("search", 11., gpui::white()))
-                                    .child(matches.to_string()),
-                            )
-                        }),
+                        .shadow(theme::small_page_shadow())
+                        .when_some(image, |el, image| el.child(paint_layers(vec![image], THUMB_RADIUS, cx))),
                 )
+                .child(page_number(i, is_current, matches))
         });
 
         let dragging = self.scroll_drag.is_some_and(|d| d.target == ScrollTarget::Thumbs);
@@ -167,7 +136,7 @@ impl PdfViewer {
             .min_h_0()
             .relative()
             .child(
-                list.px(px(THUMB_SIDE_INSET - 2.0))
+                list.px(px(THUMB_SIDE_INSET))
                     .pb(px(8.))
                     .child(div().h(px(top_spacer)))
                     .children(cards)
@@ -176,22 +145,26 @@ impl PdfViewer {
             .children(scrollbar(&self.thumb_scroll_handle, ScrollTarget::Thumbs, Axis::Vertical, false, dragging, cx))
     }
 
-    fn render_outline(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let empty = |text: &'static str| div().flex_1().px(px(14.)).py(px(8.)).text_color(theme::text_faint()).child(text);
-        let Some(doc) = &self.doc else {
-            return empty("Open a PDF to see its outline.").into_any_element();
+    fn render_outline(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        const STEP: f32 = ROW_H + ROW_GAP;
+        let current = self.current_outline_index();
+        let count = self.doc.as_ref().and_then(|d| d.outline.as_ref()).map_or(0, Vec::len);
+        self.follow_outline(current, count, STEP);
+        let empty = |text: &'static str| {
+            div().flex_1().flex().justify_center().px(px(20.)).pt(px(56.)).text_center().text_color(theme::text_faint()).child(text)
         };
+        let Some(doc) = &self.doc else { return empty("").into_any_element() };
         let outline = match &doc.outline {
             Some(outline) if outline.is_empty() => {
-                return empty("This document has no outline.").into_any_element();
+                return empty("This document has no outline").into_any_element();
             }
             Some(outline) => outline,
             // Not read yet, which takes a moment at most.
             None => return empty("").into_any_element(),
         };
-        let current = self.current_outline_index();
+        // Chapters stand out from the sections in them.
+        let nested = outline.iter().any(|item| item.depth > 0);
         // Only the rows that can be seen are there: some books have thousands.
-        const STEP: f32 = ROW_H + ROW_GAP;
         let top = -f32::from(self.outline_scroll_handle.offset().y);
         let first = ((top / STEP).floor().max(0.) as usize).min(outline.len());
         let last = (((top + self.frame.window.1) / STEP).ceil().max(0.) as usize).min(outline.len());
@@ -210,8 +183,7 @@ impl PdfViewer {
             } else {
                 row
             };
-            row
-                .absolute()
+            row.absolute()
                 .top(px(i as f32 * STEP))
                 .left_0()
                 .right_0()
@@ -221,9 +193,10 @@ impl PdfViewer {
                 .h(px(ROW_H))
                 .pr(px(ROW_PAD))
                 .pl(px(ROW_PAD + indent))
-                .rounded(r(9.))
-                .text_color(if is_current { theme::text() } else { theme::text_muted() })
-                .when(is_current, |el| el.bg(theme::active()).font_weight(FontWeight::MEDIUM))
+                .rounded(r(round::ROW))
+                .text_color(if is_current || (nested && item.depth == 0) { theme::text() } else { theme::text_muted() })
+                .when(is_current || (nested && item.depth == 0), |el| el.font_weight(FontWeight::MEDIUM))
+                .when(is_current, |el| el.bg(theme::active()))
                 .when(!is_current, |el| el.hover(|s| s.bg(theme::hover()).text_color(theme::text())))
                 .when(page.is_some(), |el| el.cursor_pointer().active(|s| s.bg(theme::active())))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -288,4 +261,33 @@ impl PdfViewer {
                 }),
             )
     }
+}
+
+/// Under a thumbnail: its page's number, on the accent for the page being read,
+/// and how often what is looked for is on it.
+fn page_number(index: usize, current: bool, matches: usize) -> Div {
+    let number = mono(11.)
+        .h_full()
+        .px(px(7.))
+        .flex()
+        .items_center()
+        .rounded(r(round::CHIP))
+        .map(|d| match current {
+            true => d.bg(theme::accent()).text_color(theme::on_accent()),
+            false => d.text_color(theme::text_faint()),
+        })
+        .child((index + 1).to_string());
+    div().flex_none().h(fs(THUMB_NUMBER_H)).flex().items_center().child(number).when(matches > 0, |d| {
+        d.child(
+            mono(11.)
+                .pl(px(4.))
+                .pr(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .text_color(theme::text_muted())
+                .child(icon("search", 11., theme::text_muted()))
+                .child(matches.to_string()),
+        )
+    })
 }

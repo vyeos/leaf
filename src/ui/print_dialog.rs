@@ -8,7 +8,7 @@ use super::{
     overlays::{buttons, error_line},
 };
 use crate::{
-    family::kit::{Kind, button, dialog, dialog_title, hint, menu_row},
+    family::kit::{Kind, button, card, dialog, dialog_title, hint, menu_row},
     print::linux::{Printers, typed_pages},
     theme::{self, fs},
     viewer::{Overlay, PdfViewer, keys::keys},
@@ -101,7 +101,7 @@ impl PdfViewer {
         Some(
             dialog("print", 420.)
                 .child(dialog_title("Print"))
-                .child(div().id("printers").max_h(px(180.)).overflow_y_scroll().flex().flex_col().children(printers))
+                .child(card().id("printers").flex_none().p(px(4.)).max_h(px(188.)).overflow_y_scroll().children(printers))
                 .children(fields)
                 .children(state.error.clone().map(error_line))
                 .child(

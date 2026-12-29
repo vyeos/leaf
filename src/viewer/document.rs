@@ -170,6 +170,7 @@ impl PdfViewer {
         });
         self.overlay = None;
         self.open_error = None;
+        self.outline_shown = None;
         self.epoch += 1;
         self.selection = None;
         self.press = None;
@@ -310,12 +311,12 @@ impl PdfViewer {
         let protected = doc.password.is_some();
         let properties = engine().ask(&doc.handle, |doc| doc.properties());
         cx.spawn(async move |this, cx| {
-            rows.extend(properties.get().await.unwrap_or_default());
             if protected {
                 rows.push(("Security", "Password protected".into()));
             }
+            let about = properties.get().await.unwrap_or_default();
             _ = this.update(cx, |this, cx| {
-                this.overlay = Some(Overlay::Properties(rows));
+                this.overlay = Some(Overlay::Properties([rows, about]));
                 cx.notify();
             });
         })

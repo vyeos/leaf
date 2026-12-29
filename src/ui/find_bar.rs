@@ -1,11 +1,11 @@
-//! The find bar: the query with the result count in it, match case, previous
-//! and next, and close. An island at the top right of the pages or, with one
-//! bar, a row above them.
+//! The find bar: the query and the result count, match case, previous and next,
+//! and close. An island at the top right of the pages, which is the field itself;
+//! with one bar, a row above them with the field in it.
 
 use gpui::{prelude::*, *};
 
-use super::input::text_field;
-use crate::family::kit::{self, ISLAND_GAP, TITLEBAR_H, chip, icon_button, mono, tip};
+use super::input::field_around;
+use crate::family::kit::{self, ISLAND_GAP, TITLEBAR_H, chip, icon, icon_button, mono, tip};
 use crate::theme::{self, size};
 use crate::viewer::PdfViewer;
 use crate::viewer::keys::keys;
@@ -32,6 +32,8 @@ impl PdfViewer {
             .top(px(frame.find_top()))
             .right(px(ISLAND_GAP))
             .w(px(ISLAND_W.min(frame.page_area().0 - ISLAND_GAP * 2.)))
+            // The outline of what is typed into goes around all of it.
+            .when(self.search_input.read(cx).is_focused(window), |d| d.border_color(theme::accent()))
             .child(self.render_find_controls(window, cx).w_full());
         Some(island.into_any_element())
     }
@@ -44,8 +46,6 @@ impl PdfViewer {
             .px(px(8.))
             .flex()
             .items_center()
-            .border_b_1()
-            .border_color(theme::border())
             .child(self.render_find_controls(window, cx).w_full())
     }
 
@@ -56,11 +56,16 @@ impl PdfViewer {
 
         kit::group()
             .child(
-                text_field(&self.search_input, window, cx)
+                field_around(&self.search_input, window, cx)
                     .min_w_0()
-                    .map(|d| if self.frame.islands { d.flex_1() } else { d.flex_shrink(1.).w(px(FIELD_W)) })
+                    .map(|d| match self.frame.islands {
+                        true => d.flex_1().px(px(7.)).bg(transparent_black()).border_color(transparent_black()),
+                        false => d.flex_shrink(1.).w(px(FIELD_W)),
+                    })
                     .mr(px(4.))
                     .gap(px(8.))
+                    .child(icon("search", 14., theme::text_faint()))
+                    .child(div().flex_1().min_w_0().h_full().child(self.search_input.clone()))
                     .children(status.map(|status| {
                         mono(11.)
                             .flex_none()
