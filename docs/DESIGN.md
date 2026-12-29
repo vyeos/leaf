@@ -49,7 +49,7 @@ text), in `text_muted`, without a box around the row.
 
 - The active one has `active` behind it and a small chevron: it is the file's
   name as a button. The panel under it has the folder, the page count, the
-  size ("Locked" if it has a password), Copy path and Show in folder. Other
+  size (and "Protected" if it has a password), Copy path and Show in folder. Other
   tabs show their path as a tooltip.
 - The close button shows on the active tab and on hover; a middle click closes
   too.
