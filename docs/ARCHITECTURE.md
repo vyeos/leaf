@@ -1,12 +1,9 @@
 # Architecture
 
-How Leaf is built, and what keeps it fast. Leaf follows the same house
-architecture as [Still](https://github.com/vyeos/still/blob/main/docs/ARCHITECTURE.md)
-and [Reel](https://github.com/vyeos/reel/blob/main/docs/ARCHITECTURE.md);
-this copy describes it as Leaf uses it, with what is specific to a PDF
-reader: PDFium, the engine thread around it, and drawing pages in tiles.
+How Leaf is built, and what keeps it fast: PDFium, the engine thread around it,
+and drawing pages in tiles. How it looks is in [DESIGN.md](DESIGN.md).
 
-| | Leaf |
+| | |
 | --- | --- |
 | Engine | PDFium, a C++ library loaded at run time through `pdfium-render` |
 | Engine runs on | One thread for everything PDFium does (it isn't thread-safe); searching the text on GPUI's background threads |
@@ -19,9 +16,8 @@ reader: PDFium, the engine thread around it, and drawing pages in tiles.
 
 - **Rust 2024 edition, GPUI `0.3.0`** from crates.io, with `gpui_platform` to
   open windows on each system, and no component
-  library. The pieces a kit would give are the house's own: buttons, menus,
-  dialogs, the text input and the rest in `src/family/`, shared with Still and
-  Reel; the scroll bars, which only Leaf needs, in `src/ui/`.
+  library. Buttons, menus, dialogs, the text input and the rest are in
+  `src/family/`; the scroll bars, which only Leaf needs, in `src/ui/`.
 - **Small, chosen dependencies:** `anyhow` for errors, `flume` for the
   "Open with" channel, `image` for the frames GPUI uploads, `pdfium-render`
   for finding PDFium and its raw functions, `same-file` so that Save a copy never
@@ -73,6 +69,7 @@ src/
     layout.rs       where every page and thumbnail sits; what surrounds the pages (`Frame`)
     navigation.rs   pages, scrolling, the sidebar
     context_menu.rs the menu a right click on the pages opens
+    covers.rs       the first pages of the recent files, for the welcome page
     history.rs      back and forward after a jump
     links.rs        the link under the pointer, and following it
     zoom.rs         zoom modes and steps, zooming at the pointer
@@ -89,12 +86,12 @@ src/
     sidebar.rs      thumbnails and the outline
     document_view.rs the pages, their highlights and scroll bars
     find_bar.rs     the find bar
-    stage.rs        the empty and error states
+    stage.rs        what is there without a document: the welcome page, errors
     overlays.rs     dialogs: properties, password; Settings
     print_dialog.rs Leaf's own print dialog, for Linux desktops without one
     scrollbar.rs    the scroll bars
     text.rs         how wide a line of text will be
-  family/         shared with Still and Reel: the look, the widgets, Settings, updates
+  family/         the look, the widgets, Settings, updates: see its README
   theme.rs        the shared look, plus the tints over the pages and Leaf's sizes
   platform.rs     app id, macOS menu and Dock icon, file URLs to paths
   settings.rs     remembered state: recent files, per-document page and zoom (one global for all windows)
@@ -175,13 +172,18 @@ opens the document afresh over the same open file and closes the old one: while
 reading text, each time 32 MB were read, and when idle, after 8 MB. It takes a few
 milliseconds. A file written over since it was opened keeps the old one.
 
+**Covers.** The welcome page asks for the first page of each recent file, one after
+the other (`Engine::cover`). It opens the file, draws the page 148 px large and
+closes it again, after everything else is done and giving way to anything
+urgent; then the viewer asks again. Files on a network drive or only in the cloud
+are left alone (`platform::is_at_hand`), as reading one could take long or start a
+download. The covers go as soon as a document is on screen.
+
 **Opening** starts in `main.rs` before GPUI does, as setting up the GPU takes a
 few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
 (`FPDF_GetPageSizeByIndexF`), which doesn't load the pages.
 
 ## Performance rules
-
-The house rules, as Leaf keeps them:
 
 1. **Nothing slow on the UI thread.** No PDFium call, no search, no file
    access beyond the theme and settings at the start.
@@ -220,6 +222,7 @@ The house rules, as Leaf keeps them:
 11. **Bound memory, and write the bound down:**
     - Tiles: `TILE_BYTES` (96 MB), or what is on screen if that is more. Looking
       ahead, 1.5 views the way the reader goes and 0.5 back, stays within it.
+    - Covers on the welcome page: `RECENT_SHOWN` (8), under 400 KB each at 200%.
     - Thumbnails: those wanted and `SPARE_THUMBS` (4) more.
     - Characters: the pages wanted and `SPARE_CHARS` (6) more.
     - The text for search: about 5 KB a page, from when the find bar opens until
@@ -327,45 +330,12 @@ or a scroll bar dragged across one must keep going.
 
 ## Shared code: `src/family`
 
-The look, the widgets, Settings and updates are the same in Still, Reel and Leaf.
-They live in `src/family/`, a folder copied, not linked, between the three
-repositories so each one still builds on its own. Change it in one app and
-copy the folder to the other two; nothing in it names the app, which passes
-itself in as `family::AppInfo` (`main.rs`).
-
-- `file.rs`: `theme.toml` in the shared folder (`%APPDATA%\vyeos`,
-  `~/Library/Application Support/vyeos`, `~/.config/vyeos`): a `[look]`
-  section for every app and one per app on top. Settings changes single lines
-  and keeps the rest of the file, comments too.
-- `look.rs`: every color, the corners, the fonts and the text size, worked out
-  from that file. Drawing code reads them from a thread-local on every call (through `theme.rs`), so a change is a `set` plus
-  a redraw.
-- `kit.rs`: the widgets: title bar, dock, buttons, menus, dialogs, tooltips,
-  messages, the empty and error screens.
-- `focus.rs`: which part of the window has the keys: Tab between the controls,
-  dialogs that keep them (`focus::keep`), and the content getting them back.
-  GPUI has support for screen readers since 0.3, not used here yet.
-- `menu.rs`: the right-click menu. An app passes rows to `menu::show`;
-  `kit::window_root` draws it, and it swallows every key while it is open.
-- `icons/` and `icons.rs`: the icons, and the list that puts them in the binary.
-- `input.rs`: the text input (GPUI's example, ported).
-- `fonts.rs`: the list of installed fonts behind Settings' font rows.
-- `panel.rs`: the Settings window (Look, Shortcuts, Updates) and the title
-  bar's update button. It owns the theme and looks at the file's timestamp on
-  a timer, so a change made by hand or in another app shows within two seconds.
-- `update.rs`: release checks, downloads and installs (see RELEASE.md).
-  Downloads go to a folder only the user can get into (`~/.cache/vyeos`,
-  `~/Library/Caches/vyeos`, `%LOCALAPPDATA%\vyeos`), are checked again as
-  they are installed, and are replaced all together or not at all.
-- `quit.rs`: asks every window before the app quits or restarts into an
-  update. A window with something to lose registers `quit::guard`.
-- `instance.rs`: one running app. The first takes `instance.lock` and listens
-  on a localhost port named in `instance.txt` (with a token); a later launch
-  forwards its files there and exits. The version an update starts comes with
-  `--after-update` and waits for the old one to be gone.
-
-There is one `Settings` entity for the whole app (`Settings::shared`) and every
-window subscribes to it, so a second window doesn't start its own update checks.
+The look, the widgets, the keys, Settings and updates come from a folder that is
+copied between repositories, not linked, so Leaf builds on its own.
+[src/family/README.md](../src/family/README.md) says what is in it and how to
+change it: never here alone. Leaf passes itself in as `family::AppInfo`
+(`main.rs`), and there is one `Settings` entity for the whole app, which every
+window subscribes to.
 
 ## Platform pieces
 
@@ -409,7 +379,7 @@ panic = "abort"
 opt-level = 2
 ```
 
-The same as Still and Reel. With `panic = "abort"`, a panic on the engine
+With `panic = "abort"`, a panic on the engine
 thread ends the app rather than leaving it without pages.
 
 ## Testing

@@ -1,11 +1,8 @@
 # Releasing
 
-How Leaf is built, packaged and published. Leaf uses the same release
-setup as [Still](https://github.com/vyeos/still/blob/main/docs/RELEASE.md)
-and [Reel](https://github.com/vyeos/reel/blob/main/docs/RELEASE.md), plus
-one thing they don't need: PDFium, a native library that ships with the
-binary (see [Shipping PDFium](#shipping-pdfium)). For building from source,
-see [BUILDING.md](../BUILDING.md).
+How Leaf is built, packaged and published, with PDFium, the native library that
+ships beside the binary (see [Shipping PDFium](#shipping-pdfium)). For building
+from source, see [BUILDING.md](../BUILDING.md).
 
 ## The idea
 
@@ -95,7 +92,10 @@ What the tests can't cover. On at least Windows and one of macOS or Linux:
 - Open a PDF from the dialog, by dropping it on the window, and from Open
   with; reopen it and check the page and zoom were remembered.
 - Thumbnails and outline: click both, resize the sidebar, hide and show it.
-- Find: results, Enter and Shift Enter, match case, the thumbnail badges.
+- The welcome page: covers, the page each file was left at, the right-click menu,
+  a file that has been moved, a locked one.
+- Find: results, Enter and Shift Enter, match case, the counts beside the page
+  numbers in the sidebar.
 - Select text by dragging, double- and triple-clicking; copy it; copy page
   text.
 - Copy an area as an image, by the key and from both menus, on a dark page too;
@@ -221,11 +221,11 @@ curl -fsSL https://raw.githubusercontent.com/vyeos/leaf/main/scripts/install.sh 
 
 ## Updates
 
-The apps update themselves from these releases (`src/family/update.rs`):
+Leaf updates itself from these releases (`src/family/update.rs`):
 
 1. A few seconds after starting, then every six hours, the app asks where
    `github.com/<repo>/releases/latest` redirects and reads the version from
-   the tag. The request goes through the system's `curl`, so the apps carry
+   the tag. The request goes through the system's `curl`, so Leaf carries
    no TLS library.
 2. If the release is newer, the app downloads the file matching how it was
    installed (the setup exe, the Windows zip, the dmg or the Linux
@@ -233,8 +233,7 @@ The apps update themselves from these releases (`src/family/update.rs`):
    release job writes. A release without that file can't be installed by
    the app. The download is in a folder only this user can get into.
 3. The title bar then shows **Update to x.y.z**. Clicking it checks the
-   download once more and asks every window whether the app may leave
-   (unsaved edits, an export still running). Then it hands over: on Windows,
+   download once more and hands over: on Windows,
    the setup exe runs silently with `/RELAUNCH=1` (the installer's `[Run]`
    section starts the app again); the zip, the `.app` bundle and
    install.sh's copy are swapped in place, all or nothing, and restarted.
@@ -246,7 +245,7 @@ signature, made with a key only the owner has.
 
 Copies a package manager installed (.deb, .rpm) and development builds only
 announce a release, with a link to its page. Settings has a switch to turn
-the checks off for all three apps.
+the checks off; it is kept beside the theme file, in `updates.txt`.
 
 ## App icon
 
