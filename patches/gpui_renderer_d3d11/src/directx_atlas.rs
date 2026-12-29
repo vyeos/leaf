@@ -27,6 +27,9 @@ const MAX_ATLAS_SIZE: Size<DevicePixels> = Size {
 };
 
 const DEDICATED_TEXTURE_THRESHOLD: i32 = 512;
+/// The same for pictures. Packed together, a few thumbnails still shown would
+/// keep the textures of all that were scrolled past.
+const DEDICATED_IMAGE_THRESHOLD: i32 = 256;
 const MAX_PACKED_TILES_PER_TEXTURE: u32 = 16_384;
 
 /// Whether a BGRA picture is opaque and has no color, like a page of text: one
@@ -38,8 +41,9 @@ fn is_gray(bytes: &[u8]) -> bool {
     })
 }
 
-fn is_dedicated_size(size: Size<DevicePixels>) -> bool {
-    size.width.0 > DEDICATED_TEXTURE_THRESHOLD || size.height.0 > DEDICATED_TEXTURE_THRESHOLD
+fn is_dedicated_size(size: Size<DevicePixels>, is_image: bool) -> bool {
+    let most = if is_image { DEDICATED_IMAGE_THRESHOLD } else { DEDICATED_TEXTURE_THRESHOLD };
+    size.width.0 > most || size.height.0 > most
 }
 
 pub(crate) struct DirectXAtlas {
@@ -156,7 +160,7 @@ impl AtlasBackend for DirectXAtlasTextures {
     ) -> anyhow::Result<AtlasTile> {
         let gray = kind == AtlasTextureKind::Polychrome
             && is_image
-            && is_dedicated_size(size)
+            && is_dedicated_size(size, is_image)
             && crate::staging::takes(size.width.0 as usize * size.height.0 as usize, bytes)
             && is_gray(bytes);
         let tile = self
@@ -215,7 +219,7 @@ impl DirectXAtlasTextures {
         {
             return None;
         }
-        let dedicated = is_dedicated_size(size);
+        let dedicated = is_dedicated_size(size, is_image);
         if !dedicated {
             let textures = match texture_kind {
                 AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
@@ -508,8 +512,8 @@ mod tests {
             height: DevicePixels(64),
         };
         let medium = Size {
-            width: DevicePixels(500),
-            height: DevicePixels(500),
+            width: DevicePixels(250),
+            height: DevicePixels(250),
         };
 
         let keeper_key = make_image_key(1);

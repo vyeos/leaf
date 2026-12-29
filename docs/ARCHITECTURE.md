@@ -216,7 +216,8 @@ few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
    `paint` says so and `images_lost` draws everything again.
 9. **Tiles are at least 1,024 px a side** where the page is. GPUI packs images
    of up to 512 px together in textures it only frees whole; larger ones each
-   have their own, freed at once.
+   have their own, freed at once. On Windows that begins at 256 px
+   (`patches/README.md`), so thumbnails are freed at once too.
 10. **Coalesce wake-ups**: the engine's one-shot signal, and settings writes
     debounced by 700 ms (and written at once when a window closes or Leaf quits).
 11. **Bound memory, and write the bound down:**

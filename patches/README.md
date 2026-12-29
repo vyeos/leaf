@@ -6,6 +6,10 @@
     gives back what they and freed pictures took. GPUI's own way left hundreds
     of megabytes behind after scrolling through a document. Changed: `upload`
     and `remove` in `directx_atlas.rs`.
+  - Pictures of more than 256 px have a texture of their own, where GPUI packs
+    them together up to 512 px. A packed texture is only freed when everything
+    in it is gone, so a few thumbnails still shown kept those of all that were
+    scrolled past (`DEDICATED_IMAGE_THRESHOLD` in `directx_atlas.rs`).
   - Large pictures without any color, like a page of text, are stored at one
     byte a pixel instead of four (`is_gray` in `directx_atlas.rs`), with a
     shader of their own (`gray_sprite` in `shaders.hlsl` and `build.rs`).
