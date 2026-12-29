@@ -46,8 +46,7 @@ impl PdfViewer {
     fn measure_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         let known = self.frame.extra_rows;
-        // The bar's top border isn't in these bounds.
-        let row = if self.frame.islands { ISLAND_H } else { BAR_H - 1. };
+        let row = if self.frame.islands { ISLAND_H } else { BAR_H };
         canvas(
             move |bounds, window, _| {
                 let extra = (f32::from(bounds.size.height) - row).max(0.).round();

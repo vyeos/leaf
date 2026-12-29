@@ -7,7 +7,7 @@ use gpui::{prelude::*, *};
 use super::list_stop::step;
 use super::text::text_width;
 use crate::family::focus::control;
-use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, one_line, path_tip, popover, tip};
+use crate::family::kit::{self, SHOW_IN_FOLDER, file_info, icon, menu_row, menu_separator, one_line, path_tip, popover, tip};
 use crate::family::panel::update_button;
 use crate::theme::{self, fs, r, round};
 use crate::viewer::keys::keys;
@@ -269,10 +269,13 @@ impl PdfViewer {
         self.tab_draggable(tab, index, window, cx)
     }
 
-    /// The active tab's file: full path, details, Copy path, Show in folder.
+    /// The active tab's file: its folder, what is known about it, Copy path, Show in folder.
     fn render_file_info(&self, path: std::path::PathBuf, cx: &mut Context<Self>) -> impl IntoElement {
         let full = path.to_string_lossy().into_owned();
-        let panel = info_panel(&full, self.details())
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = path.parent().map(|p| p.to_string_lossy().into_owned());
+        let panel = file_info("file-info", name.into(), folder, self.facts())
+            .child(menu_separator())
             .child(menu_row("info-copy", "Copy path", None, true, None).on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));

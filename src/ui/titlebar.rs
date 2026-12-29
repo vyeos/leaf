@@ -103,17 +103,17 @@ impl PdfViewer {
         }))
     }
 
-    /// "214 pages  ·  2.4 MB  ·  Locked"
-    pub(crate) fn details(&self) -> Option<String> {
-        let doc = self.doc.as_ref()?;
+    /// What is known about the file: its pages, its size, whether it is locked.
+    pub(crate) fn facts(&self) -> Vec<(&'static str, String)> {
+        let Some(doc) = self.doc.as_ref() else { return Vec::new() };
         let pages = doc.page_count();
-        let mut parts = vec![format!("{pages} {}", if pages == 1 { "page" } else { "pages" })];
+        let mut facts = vec![("Pages", pages.to_string())];
         if doc.bytes > 0 {
-            parts.push(format_bytes(doc.bytes));
+            facts.push(("Size", format_bytes(doc.bytes)));
         }
         if doc.password.is_some() {
-            parts.push("Locked".into());
+            facts.push(("Protected", "With a password".to_string()));
         }
-        Some(parts.join("  ·  "))
+        facts
     }
 }
