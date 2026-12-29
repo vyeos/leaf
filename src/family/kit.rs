@@ -283,10 +283,8 @@ pub fn mono(size: f32) -> Div {
 }
 
 /// One line of text that ends in "…" where there isn't room for all of it.
-/// GPUI's `truncate` keeps the width it measured first, so in a row that
-/// shrinks it cuts through a letter instead.
 pub fn one_line(text: impl Into<SharedString>) -> Div {
-    div().min_w_0().overflow_hidden().text_ellipsis().line_clamp(1).child(text.into())
+    div().min_w_0().truncate().child(text.into())
 }
 
 /// "Ctrl Shift S", "Left / Right": a cap per key. Words that aren't keys

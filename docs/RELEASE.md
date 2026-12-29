@@ -159,8 +159,8 @@ distributions)
 
 - **One pinned build.** Leaf is tested with `bblanchon/pdfium-binaries`
   `chromium/8125`, set once as `PDFIUM_VERSION` at the top of `release.yml`
-  and `ci.yml`. `pdfium-render`'s version targets that build: bump the two
-  together, and the links in BUILDING.md with them. A much newer PDFium may
+  and `ci.yml`. `pdfium-render`'s feature in `Cargo.toml` names that build: bump the
+  two together, and the links in BUILDING.md with them. A much newer PDFium may
   not work.
 - **Beside the binary, with its license** (`PDFium-LICENSE`, BSD 3-Clause):
   - Windows: `pdfium.dll` next to `leaf.exe`, in the zip and the installer.

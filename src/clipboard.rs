@@ -42,7 +42,13 @@ mod tests {
         }
         let pixels = vec![1, 2, 3, 255, 4, 5, 6, 255];
         copy(2, 1, pixels.clone()).unwrap();
-        let back = BOARD.lock().unwrap().as_mut().unwrap().get_image().unwrap();
+        // Windows can refuse a read while another app looks at the new copy.
+        let back = (0..20)
+            .find_map(|_| {
+                let back = BOARD.lock().unwrap().as_mut().unwrap().get_image();
+                back.inspect_err(|_| std::thread::sleep(std::time::Duration::from_millis(50))).ok()
+            })
+            .expect("the picture can be read back");
         assert_eq!((back.width, back.height, &back.bytes[..]), (2, 1, &pixels[..]));
         close();
     }

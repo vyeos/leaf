@@ -65,7 +65,7 @@ impl Render for PdfViewer {
             .flex()
             .flex_1()
             .min_h_0()
-            .when(self.frame.sidebar > 0., |d| d.child(self.render_sidebar(window, cx)))
+            .when(self.frame.sidebar > 0., |d| d.child(self.render_sidebar(cx)))
             .child(self.render_page_area(&layout, &visible, window, cx))
             // Drop a PDF anywhere to open it. The ring is drawn over the content
             // rather than as its border, so it takes no room when nothing is dragged.
@@ -188,7 +188,7 @@ impl PdfViewer {
             } else {
                 self.render_stage_state(window, cx).into_any_element()
             })
-            .children(if has_doc { self.render_note(window) } else { None })
+            .children(if has_doc { self.render_note() } else { None })
             .when(has_doc && chrome && (frame.islands || frame.fullscreen), |d| {
                 let controls = self.render_controls(window, cx);
                 d.child(self.fade("controls", controls))

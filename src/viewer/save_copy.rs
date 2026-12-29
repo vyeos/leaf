@@ -1,6 +1,6 @@
 //! Save a copy: a whole new file or none, and never the open file itself.
 
-use super::{PdfViewer, document::DialogParent};
+use super::PdfViewer;
 use gpui::*;
 use std::{
     fs::{self, File, OpenOptions},
@@ -18,7 +18,7 @@ impl PdfViewer {
         let mut dialog = rfd::AsyncFileDialog::new()
             .add_filter("PDF documents", &["pdf"])
             .set_file_name(doc.file_name())
-            .set_parent(&DialogParent(window));
+            .set_parent(window);
         if let Some(dir) = source.parent() {
             dialog = dialog.set_directory(dir);
         }

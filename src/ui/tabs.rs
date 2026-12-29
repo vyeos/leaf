@@ -5,9 +5,9 @@
 use gpui::{prelude::*, *};
 
 use super::list_stop::step;
-use super::text::{Face, cut_to_width, text_width};
+use super::text::text_width;
 use crate::family::focus::control;
-use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, path_tip, popover, tip};
+use crate::family::kit::{self, SHOW_IN_FOLDER, icon, info_panel, menu_row, one_line, path_tip, popover, tip};
 use crate::family::panel::update_button;
 use crate::theme::{self, r};
 use crate::viewer::keys::keys;
@@ -117,7 +117,7 @@ impl PdfViewer {
     fn tab_widths(&self, window: &Window, cx: &App) -> Vec<f32> {
         let name_w = |i: usize| {
             let name = self.tab_title(i).unwrap_or_else(|| NEW_TAB.into());
-            text_width(window, &name, &Face::ui(FontWeight::MEDIUM)) + 1. + self.around_name(i)
+            text_width(window, &name, FontWeight::MEDIUM) + 1. + self.around_name(i)
         };
         let names: Vec<f32> = (0..self.tabs.len()).map(|i| name_w(i).ceil().clamp(TAB_MIN_W, TAB_MAX_W)).collect();
         let update = if update_button(&self.family, cx).is_some() { UPDATE_W } else { 0. };
@@ -140,7 +140,6 @@ impl PdfViewer {
         let has_info = active && file.is_some();
         let info_open = has_info && self.open_menu == Some(MenuKind::Info);
         let group = SharedString::from(format!("tab-{id}"));
-        let title = cut_to_width(window, &title, &Face::ui(FontWeight::MEDIUM), width - self.around_name(index));
 
         let close = div()
             .id(("tab-close", id))
@@ -203,7 +202,7 @@ impl PdfViewer {
                     d.text_color(theme::text_muted()).hover(|s| s.bg(theme::hover()).text_color(theme::text()))
                 }
             })
-            .child(div().flex_1().whitespace_nowrap().font_weight(FontWeight::MEDIUM).child(title))
+            .child(one_line(title).flex_1().font_weight(FontWeight::MEDIUM))
             .when(has_info, |d| {
                 d.child(icon("down", 12., if info_open { theme::accent() } else { theme::text_faint() }))
             })
