@@ -7,6 +7,7 @@
 //! - [`ui`]: drawing the window, plus the shared widgets
 //! - [`theme`]: the shared look, the tints over the pages, and sizes
 //! - [`settings`]: state remembered between runs
+//! - [`prefs`]: Leaf's own page in Settings
 //! - [`family`]: what Leaf shares with Still and Reel: the look, the widgets, Settings, updates
 //! - [`assets`]: embedded icons and fonts
 //! - [`platform`]: app id, macOS menu bar and Dock icon, "Open with"
@@ -21,6 +22,7 @@ mod family;
 mod pdf;
 mod platform;
 mod clipboard;
+mod prefs;
 mod print;
 mod settings;
 mod theme;

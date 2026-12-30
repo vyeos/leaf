@@ -19,7 +19,7 @@ Runs on Windows, macOS and Linux.
 | Navigation | Page box (Ctrl G), previous/next, Home/End, and a sidebar with thumbnails or the outline, which follows where you are. The scroll bar says the page while you drag it. Back and forward after any jump (Alt Left / Alt Right, or the mouse's side buttons) |
 | Links | Links in the document and web addresses in its text; the corner shows where one leads. Web and mail links open in your browser and mail app; links that would start a program or open a file do nothing |
 | Zoom | Ctrl = / Ctrl - to zoom, fit page (Ctrl 0), actual size (Ctrl 1), fit width (Ctrl 2), presets, Ctrl + wheel at the pointer |
-| Find | Ctrl F find bar with result count, match case, highlights and per-page counts beside the thumbnails |
+| Find | Ctrl F find bar with result count, match case, highlights, per-page counts beside the thumbnails, and marks on the scroll bar where the results are (can be turned off in Settings) |
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
 | Copy as image | `Ctrl Shift C`, then drag a box around a diagram, a table or an equation: it is copied as a sharp image, in the document's own colors, to paste anywhere |
 | Right click | Copy the selection, the page's text, an area as an image or a link; back and forward; zoom; print |
@@ -35,7 +35,7 @@ Cmd Up / Cmd Down, back and forward are Cmd [ and Cmd ], and Cmd Q quits.
 
 | Find, outline and dark pages | Welcome page |
 | --- | --- |
-| <img src="docs/screenshots/find-dark.png" alt="The find bar over dark pages, with matches highlighted and the document outline in the sidebar, the current section marked" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: recent files as cards with their covers and the page each was left at, and the Open file button" width="440"> |
+| <img src="docs/screenshots/find-dark.png" alt="The find bar over dark pages, with matches highlighted and marked on the scroll bar, and the document outline in the sidebar, the current section marked" width="440"> | <img src="docs/screenshots/welcome.png" alt="The welcome page: recent files as cards with their covers and the page each was left at, and the Open file button" width="440"> |
 
 | Page layout and reading tone | Light |
 | --- | --- |
@@ -120,6 +120,7 @@ src/
                 shared with the other apps (see its README)
   theme.rs      the shared look, plus the tints over the pages
   settings.rs   state remembered between runs
+  prefs.rs      Leaf's own page in Settings
   assets.rs     icons and fonts compiled into the binary
 assets/fonts/   JetBrains Mono, and Barlow Semi Condensed for macOS and Linux (on
                 Windows Leaf uses Segoe UI Variable), with their licenses

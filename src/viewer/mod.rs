@@ -42,6 +42,7 @@ mod selection;
 pub mod tabs;
 pub mod zoom;
 
+use crate::prefs::Prefs;
 use crate::{
     family::panel::{Closed, Page, Settings as FamilySettings},
     pdf::{DocRef, LinkTarget, OutlineItem, PageSize, PageTone, TextIndex, WakeSignal, WindowEngine, engine},
@@ -274,7 +275,8 @@ pub struct PdfViewer {
     pub(crate) password_input: Entity<TextInput>,
     /// What [`Overlay::Settings`] shows.
     pub(crate) family: Entity<FamilySettings>,
-    _family_events: [Subscription; 2],
+    _family_events: [Subscription; 3],
+    pub(crate) prefs: Entity<Prefs>,
 
     /// From choosing Print until the pages are handed over.
     pub(crate) printing: bool,
@@ -317,6 +319,7 @@ impl PdfViewer {
         // One theme and update state for all windows, so a second window
         // doesn't schedule its own update checks.
         let family = FamilySettings::shared(&crate::APP, keys::shortcuts, cx);
+        let prefs = Prefs::shared(&family, cx);
         let family_events = [
             cx.subscribe_in(&family, window, |this, _, closed: &Closed, window, cx| {
                 if closed.window == window.window_handle().window_id() && this.settings_open() {
@@ -325,6 +328,7 @@ impl PdfViewer {
             }),
             // The title bar shows the update button.
             cx.observe(&family, |_, _, cx| cx.notify()),
+            cx.observe(&prefs, |_, _, cx| cx.notify()),
         ];
 
         let (thumb_stop, tab_stop) = (ListStop::new(cx), ListStop::new(cx));
@@ -421,6 +425,7 @@ impl PdfViewer {
             password_input,
             family,
             _family_events: family_events,
+            prefs,
             printing: false,
             #[cfg(target_os = "linux")]
             print_dialog: None,

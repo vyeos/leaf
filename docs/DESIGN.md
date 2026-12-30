@@ -107,6 +107,13 @@ A page is paper: 3 px corners and a soft shadow (`page_shadow`), no border.
 pointer, and 7 px wide with the pointer on it. While the pages' thumb is dragged,
 a small panel beside it says which page is there ("37 / 500").
 
+While the find bar is open the pages' bar has a mark for each result, 6 px wide
+and 2 px high in a weaker accent, and a larger one in the full accent for the
+result Enter went to. Pressing the bar at a mark brings that place to the middle
+of the view. Marks that touch become one, so a common word fills the bar rather
+than blurring it. The Reading page of Settings (`src/prefs.rs`), Leaf's only one
+of its own, turns them off.
+
 **The find bar** is an island at the top right of the page area, and the island
 is the field: its edge turns gold while it is typed into. With one bar it is
 a field in a 46 px row under the title bar, level with the sidebar's segments. The

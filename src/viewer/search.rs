@@ -5,7 +5,7 @@
 //! and takes milliseconds, so it starts anew with every key press, and results
 //! show while the rest of a long document is still being read.
 
-use super::{PdfViewer, ViewMode, selection::merge_into_lines};
+use super::{Layout, PdfViewer, ViewMode, selection::merge_into_lines};
 use crate::pdf::{CharRange, NormRect, Query, TextIndex, engine};
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
@@ -17,6 +17,9 @@ pub struct Search {
     query: Option<Arc<Query>>,
     /// By page; `None` where the text hasn't been searched yet.
     pages: Vec<Option<Box<[CharRange]>>>,
+    /// How many characters each page searched has: about where on it a result
+    /// is, before the characters' own places are here.
+    lengths: Vec<u32>,
     /// The result stepped to: its page, and which on that page.
     active: Option<(usize, usize)>,
     /// A result to scroll to once its page's characters are here.
@@ -157,7 +160,8 @@ impl PdfViewer {
         let origin = self.search.origin;
         let query = Query::new(&self.search_query, self.search_match_case).map(Arc::new);
         let pages = vec![None; self.page_count()];
-        self.search = Search { query, pages, origin, ..Search::default() };
+        let lengths = vec![0; pages.len()];
+        self.search = Search { query, pages, lengths, origin, ..Search::default() };
         self.search_more(window, cx);
         cx.notify();
     }
@@ -180,7 +184,11 @@ impl PdfViewer {
                 let mut scratch = String::new();
                 pages
                     .into_iter()
-                    .map(|(page, text)| (page, query.find_in(&text, &mut scratch).into_boxed_slice()))
+                    .map(|(page, text)| {
+                        let found = query.find_in(&text, &mut scratch).into_boxed_slice();
+                        let length = if found.is_empty() { 0 } else { text.chars().count() as u32 };
+                        (page, found, length)
+                    })
                     .collect::<Vec<_>>()
             });
             let found = found.await;
@@ -188,13 +196,14 @@ impl PdfViewer {
         }));
     }
 
-    fn add_results(&mut self, found: Vec<(usize, Box<[CharRange]>)>, window: &mut Window, cx: &mut Context<Self>) {
+    fn add_results(&mut self, found: Vec<(usize, Box<[CharRange]>, u32)>, window: &mut Window, cx: &mut Context<Self>) {
         // It is this task that is running: let it finish rather than drop it.
         if let Some(task) = self.search.task.take() {
             task.detach();
         }
-        for (page, matches) in found {
+        for (page, matches, length) in found {
             self.search.pages[page] = Some(matches);
+            self.search.lengths[page] = length;
         }
         if self.search.active.is_none()
             && let Some(first) = self.search.first()
@@ -240,6 +249,23 @@ impl PdfViewer {
                 self.result_rects(page, k).into_iter().map(move |r| (r, active))
             })
             .collect()
+    }
+
+    /// How far down the pages each result is, and whether it is the active one,
+    /// for the marks on the scroll bar. Exact on the pages whose characters are
+    /// here, and as far down as its share of the text on the others.
+    pub(crate) fn result_heights<'a>(&'a self, layout: &'a Layout) -> impl Iterator<Item = (f32, bool)> + 'a {
+        layout.slots.iter().flat_map(move |slot| {
+            let page = slot.index;
+            let found = self.search.pages.get(page).and_then(Option::as_ref).map_or(&[][..], |m| m);
+            let length = self.search.lengths.get(page).copied().unwrap_or(0).max(1) as f32;
+            let chars = self.cache.chars.get(&page);
+            found.iter().enumerate().map(move |(k, range)| {
+                let exact = chars.and_then(|c| c.get(range.range())?.iter().map(|c| c.rect).find(|r| r.height > 0.));
+                let down = exact.map_or(range.start as f32 / length, |r| r.top + r.height / 2.);
+                (slot.y + down * slot.h, self.search.active == Some((page, k)))
+            })
+        })
     }
 
     /// Brings the result stepped to into view, if its place is known yet. The

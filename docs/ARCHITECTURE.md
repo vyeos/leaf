@@ -94,6 +94,7 @@ src/
   family/         the look, the widgets, Settings, updates: see its README
   theme.rs        the shared look, plus the tints over the pages and Leaf's sizes
   platform.rs     app id, macOS menu and Dock icon, file URLs to paths
+  prefs.rs        Leaf's own page in Settings: the marks on the scroll bar
   settings.rs     remembered state: recent files, per-document page and zoom (one global for all windows)
   assets.rs       icons and fonts compiled into the binary
 docs/             DESIGN.md, ARCHITECTURE.md, RELEASE.md
@@ -249,6 +250,12 @@ background thread, then the rest as it comes ("3 of 120+"). Results are ranges o
 characters. Where they are on the page is worked out from the characters of the
 pages on screen, so `page_text` and `page_words` must keep one entry for each of
 PDFium's characters. Tests compare the results with PDFium's own search.
+
+The marks on the scroll bar (`result_marks` in `ui/scrollbar.rs`) need a place for
+every result, on pages nobody has looked at too. There it is as far down the page
+as the result is into the page's text, which is a few pixels off on the bar at
+most; it is exact once the page's characters are here. They are painted as at most
+one mark for each three pixels of the bar, whatever the number of results.
 
 ## Copying an area
 

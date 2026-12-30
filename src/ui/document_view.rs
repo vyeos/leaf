@@ -97,7 +97,10 @@ impl PdfViewer {
                     )
                     .child(content),
             )
-            .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx))
+            .children(
+                scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Vertical, both, drag_v, cx)
+                    .map(|bar| bar.children(self.result_marks(layout, both, cx))),
+            )
             .children(scrollbar(&self.scroll_handle, ScrollTarget::Pages, Axis::Horizontal, both, drag_h, cx))
             .when(drag_v, |d| {
                 d.children(page_beside(&self.scroll_handle, both, self.current_page, self.page_count()))

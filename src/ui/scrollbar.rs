@@ -6,7 +6,7 @@ use gpui::{prelude::*, *};
 
 use crate::family::kit;
 use crate::theme;
-use crate::viewer::PdfViewer;
+use crate::viewer::{Layout, PdfViewer};
 
 /// Which scroll area a bar belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,8 @@ pub struct Geometry {
     pub thumb_pos: f32,
     /// How far the area scrolls along this axis.
     pub max: f32,
+    /// How much of it is in view.
+    pub view_len: f32,
 }
 
 impl Geometry {
@@ -52,13 +54,20 @@ impl Geometry {
         }
         let thumb_len = (track_len * view_len / (view_len + max)).clamp(MIN_THUMB, track_len);
         let thumb_pos = (scrolled / max).clamp(0., 1.) * (track_len - thumb_len);
-        Some(Self { track_start, track_len, thumb_len, thumb_pos, max })
+        Some(Self { track_start, track_len, thumb_len, thumb_pos, max, view_len })
     }
 
     /// The scroll distance that puts the thumb's start at `pointer - grab`.
     pub fn scroll_for(&self, pointer: f32, grab: f32) -> f32 {
         let room = (self.track_len - self.thumb_len).max(1.);
         ((pointer - grab - self.track_start) / room).clamp(0., 1.) * self.max
+    }
+
+    /// Where on the track something `at` into the content belongs: pressing
+    /// there brings it to the middle of the view.
+    pub fn place_of(&self, at: f32) -> f32 {
+        let room = self.track_len - self.thumb_len;
+        (self.thumb_len / 2. + (at - self.view_len / 2.) / self.max * room).clamp(0., self.track_len)
     }
 }
 
@@ -146,6 +155,35 @@ pub fn scrollbar(
     )
 }
 
+/// A mark on the pages' bar for a result, and the one for the active result.
+const MARK: Size<f32> = Size { width: 6., height: 2. };
+const MARK_ACTIVE: Size<f32> = Size { width: 8., height: 4. };
+
+/// Where a mark `height` high goes on a track, on whole pixels and inside it.
+fn mark_top(place: f32, height: f32, track_len: f32) -> f32 {
+    (place - height / 2.).round().clamp(0., (track_len - height).max(0.).floor())
+}
+
+/// The marks for results at these `places` as (top, height), with those that
+/// touch made one: never more than fit the track, however many results.
+fn merge_marks(places: impl Iterator<Item = f32>, track_len: f32) -> Vec<(f32, f32)> {
+    let mut covered = vec![false; track_len.max(0.).ceil() as usize + 1];
+    for place in places {
+        let top = mark_top(place, MARK.height, track_len) as usize;
+        let end = (top + MARK.height as usize).min(covered.len());
+        covered[top..end].fill(true);
+    }
+    let mut marks = Vec::new();
+    let mut at = 0;
+    for run in covered.chunk_by(|a, b| a == b) {
+        if run[0] {
+            marks.push((at as f32, run.len() as f32));
+        }
+        at += run.len();
+    }
+    marks
+}
+
 /// Beside the pages' thumb while it is dragged: which page that is, as they go
 /// by too fast to tell.
 pub fn page_beside(handle: &ScrollHandle, both: bool, page: usize, count: usize) -> Option<Div> {
@@ -173,6 +211,47 @@ pub fn page_beside(handle: &ScrollHandle, both: bool, page: usize, count: usize)
 }
 
 impl PdfViewer {
+    /// Over the pages' bar while the find bar is open: where the results are.
+    pub(crate) fn result_marks(&self, layout: &Layout, both: bool, cx: &App) -> Option<impl IntoElement + use<>> {
+        if !self.search_open || !self.prefs.read(cx).marks {
+            return None;
+        }
+        let geo = geometry(&self.scroll_handle, Axis::Vertical, both)?;
+        let mut active = None;
+        let places = self.result_heights(layout).map(|(at, is_active)| {
+            let place = geo.place_of(at);
+            if is_active {
+                active = Some(place);
+            }
+            place
+        });
+        let marks = merge_marks(places, geo.track_len);
+        if marks.is_empty() {
+            return None;
+        }
+        let active = active.map(|place| mark_top(place, MARK_ACTIVE.height, geo.track_len));
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let mut mark = |top: f32, size: Size<f32>, color: Hsla| {
+                        let at = point(bounds.right() - px(PAD + size.width), bounds.top() + px(PAD + top));
+                        let bounds = Bounds::new(at, size.map(px));
+                        window.paint_quad(fill(bounds, color).corner_radii(px(1.)));
+                    };
+                    for &(top, height) in &marks {
+                        mark(top, Size { height, ..MARK }, theme::accent().opacity(0.6));
+                    }
+                    if let Some(top) = active {
+                        mark(top, MARK_ACTIVE, theme::accent());
+                    }
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+    }
+
     fn scroll_handle_for(&self, target: ScrollTarget) -> &ScrollHandle {
         match target {
             ScrollTarget::Pages => &self.scroll_handle,
@@ -211,7 +290,7 @@ impl PdfViewer {
 
 #[cfg(test)]
 mod tests {
-    use super::Geometry;
+    use super::{Geometry, merge_marks};
 
     #[test]
     fn thumb_tracks_the_scroll_position() {
@@ -226,5 +305,28 @@ mod tests {
         assert_eq!(geo.scroll_for(900., 0.), 1200.);
         // Nothing to scroll: no bar.
         assert!(Geometry::new(0., 400., 400., 0., 0.).is_none());
+    }
+
+    #[test]
+    fn a_mark_is_where_a_press_leads() {
+        // Also where the thumb is longer than its share of the track.
+        for max in [1200., 90_000.] {
+            let geo = Geometry::new(10., 400., 400., max, 0.).unwrap();
+            for at in [250., 700., max] {
+                let pressed = geo.scroll_for(geo.track_start + geo.place_of(at), geo.thumb_len / 2.);
+                assert!((pressed + 200. - at).abs() < 0.5, "{at} of {max}: {pressed}");
+            }
+            assert!(geo.place_of(0.) >= 0. && geo.place_of(max + 400.) <= 400.);
+        }
+    }
+
+    #[test]
+    fn marks_that_touch_are_one() {
+        let marks = |places: &[f32]| merge_marks(places.iter().copied(), 100.);
+        assert_eq!(marks(&[]), []);
+        assert_eq!(marks(&[50., 10., 10.4]), [(9., 2.), (49., 2.)]);
+        assert_eq!(marks(&[10., 12.]), [(9., 4.)]);
+        // Inside the track at both ends.
+        assert_eq!(marks(&[0., 100.]), [(0., 2.), (98., 2.)]);
     }
 }
