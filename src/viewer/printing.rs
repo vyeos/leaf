@@ -81,24 +81,48 @@ async fn run(
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Event {
+    use print::preview::Told;
     use raw_window_handle::HasWindowHandle;
+    use std::sync::Arc;
 
     let owner = window.update(cx, |_, window, _| match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
         Ok(raw_window_handle::RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
         _ => 0,
     });
-    let (tx, rx) = flume::unbounded();
+    let owner = owner.unwrap_or(0);
     let doc = opened.doc;
-    let draw = move |page, size, rows| {
+    let draw: print::Draw = Arc::new(move |page, size, rows| {
         let strip = engine().ask_later(&doc, move |doc| doc.print_strip(page, size, rows));
         let strip = strip.wait().ok_or("The document was closed.")?;
         strip.map_err(|_| format!("Page {} could not be drawn.", page + 1))
+    });
+    let (tx, rx) = flume::unbounded();
+    let without_preview = {
+        let (job, draw, tx) = (job.clone(), draw.clone(), tx.clone());
+        move || print::windows::start(job, owner, draw, move |event| _ = tx.send(Told::Event(event)))
     };
-    print::windows::start(job, owner.unwrap_or(0), draw, move |event| _ = tx.send(event));
-    while let Ok(event) = rx.recv_async().await {
-        match event {
-            Event::Page(page, of) => _ = viewer.update(cx, |viewer, cx| viewer.show_print_progress(page, of, cx)),
-            end => return end,
+    // Outside of any update: Windows may have the window draw before it returns.
+    // Until this ends, `shown` answers what Windows asks.
+    let shown = print::preview::show(job, owner, draw, {
+        let tx = tx.clone();
+        move |told| _ = tx.send(told)
+    });
+    if shown.is_err() {
+        _ = tx.send(Told::Unavailable);
+    }
+    drop(tx);
+    let mut without_preview = Some(without_preview);
+    while let Ok(told) = rx.recv_async().await {
+        match told {
+            Told::Event(Event::Page(page, of)) => {
+                _ = viewer.update(cx, |viewer, cx| viewer.show_print_progress(page, of, cx));
+            }
+            Told::Event(end) => return end,
+            Told::Unavailable => {
+                if let Some(show) = without_preview.take() {
+                    show();
+                }
+            }
         }
     }
     Event::Failed("Printing stopped unexpectedly.".into())

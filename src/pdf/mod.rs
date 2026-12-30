@@ -33,8 +33,10 @@ mod wake;
 
 pub use document::{OpenError, PageSize};
 pub use engine::{NoCover, Opened};
+#[cfg(windows)]
+pub use strips::stride;
 #[cfg(all(windows, test))]
-pub use {fixtures::TestPdf, strips::stride};
+pub use fixtures::TestPdf;
 pub use engine::{DocRef, OpenResult, Reply, WindowEngine, engine};
 pub use links::{LinkTarget, PageLink};
 #[cfg(windows)]

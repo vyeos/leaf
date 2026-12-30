@@ -57,7 +57,10 @@ src/
   print/          printing, by each system's own way; knows neither PDFium nor the viewer
     mod.rs          what to print and how it goes
     paper.rs        where a page goes on the paper (Windows)
-    windows.rs, macos.rs, linux.rs
+    preview.rs      the Windows print window with a preview
+    xps.rs          pages as pictures in what it prints (Windows)
+    windows.rs      the Windows dialog without one, where that can't be had
+    macos.rs, linux.rs
   viewer/         state and behaviour, each file adding methods to the view
     mod.rs          the state struct and its types
     chrome.rs       full screen: the controls fading, pointer moves and releases
@@ -298,11 +301,19 @@ next is one jump.
 printing, and hands over to `print/`. The window can close meanwhile; Leaf stays
 until the pages are handed over.
 
-- **Windows:** `PrintDlgExW` and the drawing are on a thread of their own. The
-  engine draws a page in strips of 512 rows at up to 600 dpi, between drawing for
-  the screen (`ask_later`), and `StretchDIBits` puts them on the paper. Strips
-  without ink are skipped, and gray ones take a byte a pixel. PDFium can draw on
-  a printer itself, but the engine would then wait for the driver.
+- **Windows:** the system's print window, with a preview (`print/preview.rs`).
+  It must be shown from the main thread and outside of any update of the view;
+  then Windows asks for what it needs on threads of its own. The preview is one
+  sheet at a time, drawn at the size it is shown. It always has every page,
+  whichever are to be printed: Windows counts "Current page" and typed ranges in
+  the sheets of the preview, so with fewer of them it would print others.
+  To print, the engine draws a page in strips of 512 rows at up to 600 dpi,
+  between drawing for the screen (`ask_later`), and `print/xps.rs` writes them
+  into one picture a page: PNG without color, JPEG with. Pictures of single
+  strips would show lines between them where a page isn't printed dot for dot.
+  Before Windows 10 2004, or if the window can't be shown, `print/windows.rs`
+  prints with `PrintDlgExW` and `StretchDIBits` on a thread of its own. PDFium
+  can draw on a printer itself, but the engine would then wait for the driver.
 - **macOS:** PDFKit's print operation on the file, as a sheet. It must start on
   the main thread and outside of any update of the view, as AppKit calls back.
 - **Linux:** the print portal shows the desktop's dialog and takes a PDF. The
@@ -409,7 +420,8 @@ thread ends the app rather than leaving it without pages.
   settings round trips, file URLs,
   the scroll bar geometry, the password mask's offsets, and the icon rules.
 - Printing is tested up to the printer: strips drawn into a bitmap and a
-  document through "Microsoft Print to PDF" where there is one (Windows), a
+  document through "Microsoft Print to PDF" in both ways where there is one
+  (Windows; the print window itself is only tried by hand), a
   document printed to a file (macOS, `tests/print_macos.rs`, a program of its
   own because AppKit prints on the main thread only), and the PDF of the
   chosen pages (all).

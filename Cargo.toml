@@ -55,9 +55,16 @@ objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", 
 # GPUI's Direct3D part, to give memory back. See patches/README.md.
 gpui_renderer_d3d11 = "0.3.0"
 windows = { version = "0.62", default-features = false, features = [
-    "std", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_UI_Controls",
-    "Win32_UI_Controls_Dialogs",
+    "std", "Foundation", "Foundation_Collections", "Foundation_Metadata", "Graphics_Printing", "Win32_Foundation",
+    "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Security",
+    "Win32_Storage_Packaging_Opc", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing", "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_System_WinRT_Printing",
+    "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Shell",
 ] }
+# `implement` and the answers that come later: parts of the one above.
+windows-core = "0.62"
+windows-future = "0.3"
 
 # Prints through the desktop's print portal (src/print/linux.rs), with the
 # version GPUI uses.

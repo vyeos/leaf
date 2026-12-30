@@ -1,7 +1,8 @@
 //! Printing, by the most direct way each system has. All three show the
 //! system's own dialog, with the printer, the pages and the copies:
 //!
-//! - `windows`: the Windows dialog, then the pages drawn through GDI
+//! - `preview`: the Windows print window with its preview; `xps` writes the pages
+//!   for it, and `windows` prints with the dialog of before where it can't be had
 //! - `macos`: PDFKit's print operation, on the file itself
 //! - `linux`: the desktop's print portal, given a PDF of the pages; without
 //!   one, Leaf's own small dialog and CUPS's `lp`
@@ -16,9 +17,19 @@ pub mod macos;
 #[cfg(any(windows, test))]
 mod paper;
 #[cfg(windows)]
+pub mod preview;
+#[cfg(windows)]
 pub mod windows;
+#[cfg(windows)]
+mod xps;
 
 use std::path::PathBuf;
+
+/// Draws rows of a page: its index, its size on the paper, and which rows.
+#[cfg(windows)]
+pub type Draw = std::sync::Arc<
+    dyn Fn(usize, crate::pdf::PrintSize, std::ops::Range<i32>) -> Result<crate::pdf::Strip, String> + Send + Sync,
+>;
 
 /// What to print.
 #[derive(Clone, Debug)]
@@ -51,3 +62,9 @@ pub enum Event {
 pub const NOT_ALLOWED: &str = "This document doesn't allow printing.";
 #[cfg_attr(target_os = "macos", allow(dead_code))] // The Mac's sheet says so itself.
 pub const NO_PRINTER: &str = "There is no printer set up on this computer.";
+
+/// The pages, from 0, in ranges counted from 1.
+#[cfg(windows)]
+fn pages_in(ranges: impl Iterator<Item = (usize, usize)>, count: usize) -> Vec<usize> {
+    ranges.flat_map(|(a, b)| a.min(b).max(1)..=a.max(b).min(count)).map(|page| page - 1).collect()
+}

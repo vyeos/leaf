@@ -1,11 +1,12 @@
-//! The Windows print dialog, and pages drawn through GDI.
+//! The Windows print dialog, and pages drawn through GDI: for systems without the
+//! print window that has a preview ([`super::preview`]).
 //!
 //! All of it runs on a thread of its own, as the dialog and printer drivers
 //! can take as long as they like. The pages come as pixels, a strip at a time:
 //! PDFium can draw on a printer itself, but would keep the engine's thread
 //! busy with the driver meanwhile, and drivers differ in what they make of it.
 
-use super::{Event, Job, NO_PRINTER, paper::Paper};
+use super::{Draw, Event, Job, NO_PRINTER, pages_in, paper::Paper};
 use crate::pdf::{PrintSize, Strip};
 use std::{ffi::c_void, ops::Range};
 use windows::{
@@ -32,19 +33,14 @@ const STRIP: i32 = 512;
 /// Ranges of pages that can be given in the dialog.
 const RANGES: usize = 32;
 
-/// Draws rows of a page: its index, its size on the paper, and which rows.
-pub trait Draw: FnMut(usize, PrintSize, Range<i32>) -> Result<Strip, String> {}
-
-impl<F: FnMut(usize, PrintSize, Range<i32>) -> Result<Strip, String>> Draw for F {}
-
 /// Shows the dialog over the window `owner` and prints, telling `tell` how it
 /// goes, and last how it ended.
-pub fn start(job: Job, owner: isize, mut draw: impl Draw + Send + 'static, tell: impl Fn(Event) + Send + 'static) {
+pub fn start(job: Job, owner: isize, draw: Draw, tell: impl Fn(Event) + Send + 'static) {
     std::thread::spawn(move || {
         // SAFETY: undone at the end of this thread, if it was done.
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let end = match ask(&job, HWND(owner as *mut c_void)) {
-            Ok(Some(chosen)) => match print(&job.title, &job.pages, &chosen, None, &mut draw, &tell) {
+            Ok(Some(chosen)) => match print(&job.title, &job.pages, &chosen, None, &draw, &tell) {
                 Ok(()) => Event::Sent,
                 Err(why) => Event::Failed(why),
             },
@@ -124,11 +120,6 @@ fn ask(job: &Job, owner: HWND) -> Result<Option<Chosen>, String> {
     Ok(Some(Chosen { dc, pages: copies(&chosen, dialog.nCopies as usize, dialog.Flags.contains(PD_COLLATE)) }))
 }
 
-/// The pages, from 0, in ranges counted from 1.
-fn pages_in(ranges: impl Iterator<Item = (usize, usize)>, count: usize) -> Vec<usize> {
-    ranges.flat_map(|(a, b)| a.min(b).max(1)..=a.max(b).min(count)).map(|page| page - 1).collect()
-}
-
 /// `pages` as often as wanted: all of them again each time, or each in a row.
 fn copies(pages: &[usize], copies: usize, collate: bool) -> Vec<usize> {
     let copies = copies.max(1);
@@ -142,7 +133,7 @@ fn print(
     sizes: &[(f32, f32)],
     chosen: &Chosen,
     to: Option<&HSTRING>,
-    draw: &mut impl Draw,
+    draw: &Draw,
     tell: &impl Fn(Event),
 ) -> Result<(), String> {
     const STOPPED: &str = "The printer stopped taking pages.";
@@ -269,6 +260,7 @@ mod tests {
     use crate::pdf::{TestPdf, engine, stride};
     use std::{
         cell::RefCell,
+        sync::Arc,
         time::{Duration, Instant},
     };
     use windows::Win32::Graphics::Gdi::{CreateCompatibleDC, CreateDCW, CreateDIBSection, GdiFlush, SelectObject};
@@ -339,12 +331,12 @@ mod tests {
         let doc = engine().open(source.0.clone(), None).wait().unwrap().unwrap().doc;
         let out = std::env::temp_dir().join(format!("leaf-printed-{}.pdf", std::process::id()));
         let chosen = Chosen { dc: PrinterDc(dc), pages: vec![2, 0] };
-        let mut draw = |page, size, rows| {
+        let draw: Draw = Arc::new(move |page, size, rows| {
             engine().ask(&doc, move |doc| doc.print_strip(page, size, rows)).wait().unwrap().map_err(|err| err.to_string())
-        };
+        });
         let told = RefCell::new(Vec::new());
         let tell = |event| told.borrow_mut().push(event);
-        print("Leaf test", &[(612., 792.); 3], &chosen, Some(&HSTRING::from(out.as_os_str())), &mut draw, &tell).unwrap();
+        print("Leaf test", &[(612., 792.); 3], &chosen, Some(&HSTRING::from(out.as_os_str())), &draw, &tell).unwrap();
         drop(chosen);
         assert_eq!(told.into_inner(), [Event::Page(1, 2), Event::Page(2, 2)]);
 

@@ -23,7 +23,7 @@ Runs on Windows, macOS and Linux.
 | Text | Drag, double-click and triple-click selection; copy selection or page text |
 | Copy as image | `Ctrl Shift C`, then drag a box around a diagram, a table or an equation: it is copied as a sharp image, in the document's own colors, to paste anywhere |
 | Right click | Copy the selection, the page's text, an area as an image or a link; back and forward; zoom; print |
-| Print | Ctrl P, with the system's own dialog: printer, pages and copies. On Linux desktops without one, Leaf shows a small one of its own and prints through CUPS |
+| Print | Ctrl P, with the system's own dialog: printer, pages and copies, and on Windows and macOS a preview. On Linux desktops without one, Leaf shows a small one of its own and prints through CUPS |
 | Reading | Continuous, single-page and two-page views; light, dark and sepia page tones, chosen by picture; full screen with `F` or `F11` (`Esc` leaves it) |
 | Properties | The file, its page size, and what the document says about itself |
 | Shortcuts | Press `?` in the app for the full list |
