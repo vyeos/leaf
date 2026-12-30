@@ -126,6 +126,9 @@ pub enum Progress {
 }
 
 const FPDF_ANNOT: c_int = 1;
+/// `FPDF_RENDER_LIMITEDIMAGECACHE`: a page full of large pictures keeps 100 MB
+/// of them decoded at most, rather than all.
+pub(super) const LIMITED_IMAGE_CACHE: c_int = 0x200;
 const BGRA: c_int = 4;
 
 /// Part of a page being drawn, in steps that a poke ends early. Dropping it
@@ -201,7 +204,7 @@ impl Drawing {
                     w,
                     h,
                     0,
-                    FPDF_ANNOT,
+                    FPDF_ANNOT | LIMITED_IMAGE_CACHE,
                     pause.cast(),
                 )
             }

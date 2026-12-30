@@ -43,6 +43,7 @@ src/
     schedule.rs     what it does next: plans, priorities, nothing twice
     library.rs      finding and loading PDFium
     document.rs     opening a file, page sizes, loaded pages, properties
+    pictures.rs     what a page's pictures take in memory once drawn
     render.rs       part of a page to BGRA images, with the reading tones applied
     tiles.rs        how pages are cut into tiles
     links.rs        links on a page, and which are safe to follow
@@ -170,8 +171,10 @@ collects all that is ready at once.
 **Memory.** PDFium keeps every object it has read until the document closes, so
 going through a file of scans once kept all of it in memory. `Document::shed`
 opens the document afresh over the same open file and closes the old one: while
-reading text, each time 32 MB were read, and when idle, after 8 MB. It takes a few
-milliseconds. A file written over since it was opened keeps the old one.
+reading text, each time 32 MB were read; while drawing and printing, before
+loading the next page once 64 MB were; and after 8 MB when idle or when the tab
+goes to the background (`Document::rest`). It takes a few milliseconds. A file
+written over since it was opened keeps the old one.
 
 **Covers.** The welcome page asks for the first page of each recent file, one after
 the other (`Engine::cover`). It opens the file, draws the page 148 px large and
@@ -203,7 +206,10 @@ few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
    (search, zoom settle, saving, on-screen messages) stored in fields and
    replaced, which cancels the old one.
 6. **What is wanted is kept.** The same plan decides what is drawn and what may
-   go (`evict_tiles`), so nothing is drawn, evicted and drawn again.
+   go (`evict_tiles`), so nothing is drawn, evicted and drawn again. That holds at
+   rest as well: 10 s after the view last changed (`Resting`) the plan asks for
+   the screen and the next view only, and everything else goes. The first
+   movement has it ask for as much as before.
 7. **Free images through `free_images`, nowhere else.** GPUI frees a texture
    only in `cx.drop_image`, and while a window is being updated that skips the
    window itself unless it is passed in. So images go to `trash`, which `render`
@@ -222,18 +228,22 @@ few hundred milliseconds (`Opening::start`). Page sizes come from the page tree
 10. **Coalesce wake-ups**: the engine's one-shot signal, and settings writes
     debounced by 700 ms (and written at once when a window closes or Leaf quits).
 11. **Bound memory, and write the bound down:**
-    - Tiles: `TILE_BYTES` (96 MB), or what is on screen if that is more. Looking
-      ahead, 1.5 views the way the reader goes and 0.5 back, stays within it.
+    - Tiles: those on screen and 1.5 views of others (`tile_room`), 96 MB at most
+      (`TILE_BYTES`), or what is on screen if that is more. Looking ahead goes 1.5
+      views the way the reader goes and 0.5 back, as far as that has room.
     - Covers on the welcome page: `RECENT_SHOWN` (8), under 400 KB each at 200%.
     - Thumbnails: those wanted and `SPARE_THUMBS` (4) more.
     - Characters: the pages wanted and `SPARE_CHARS` (6) more.
     - The text for search: about 5 KB a page, from when the find bar opens until
-      the tab closes.
-    - PDFium: `LOADED_PAGES` (4) a document, and none after 2 s of rest. A page
-      drawn for the sidebar is the first to go. What it keeps of the file is
-      let go as above.
-    - Tabs in the background: `PARKED_THUMBS` (6) thumbnails either side, and for
-      the last `PARKED_SHARP` (2) the tiles they had on screen.
+      a minute after it closed, or the tab goes to the background.
+    - PDFium: `LOADED_PAGES` (4) a document, with 64 MB of decoded pictures
+      (`LOADED_BYTES`, estimated in `pdf/pictures.rs`) beside the page being
+      drawn, and none after 2 s of rest. A page drawn for the sidebar is the first
+      to go. One page keeps 100 MB of pictures at most (`LIMITED_IMAGE_CACHE`).
+      What it keeps of the file is let go as above.
+    - Tabs in the background: for the last `PARKED_SHARP` (2) the tiles they had on
+      screen and `PARKED_THUMBS` (6) thumbnails either side, for the others the
+      thumbnail of their page. Their files stay open, at well under 1 MB each.
     - On Windows, tiles without color take a byte a pixel on the graphics card
       instead of the four they are counted as (`patches/README.md`).
     - Sending images to the graphics card, on Windows: 32 MB, and nothing once

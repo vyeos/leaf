@@ -156,7 +156,8 @@ pub struct OpenDocument {
     pub max_height_pts: f32,
     /// `None` until the engine has read it, soon after opening.
     pub outline: Option<Vec<OutlineItem>>,
-    /// The text, for searching, once the find bar has been opened.
+    /// The text, for searching, from when the find bar opens until it has been
+    /// closed for a while or the tab goes to the background.
     pub text: Option<Arc<TextIndex>>,
 }
 
@@ -227,6 +228,7 @@ pub struct PdfViewer {
     /// Goes up whenever the images go stale (another file or tone).
     pub(crate) epoch: u64,
     pub(crate) cache: rendering::PageCache,
+    pub(crate) resting: rendering::Resting,
     /// Images whose textures go when the window next draws.
     pub(crate) trash: Vec<Arc<RenderImage>>,
     pub(crate) last_layout: RefCell<Option<(layout::LayoutKey, Rc<Layout>)>>,
@@ -251,6 +253,8 @@ pub struct PdfViewer {
     pub(crate) search_query: String,
     pub(crate) search_match_case: bool,
     pub(crate) search: search::Search,
+    /// Since the find bar was closed, until the document's text goes.
+    pub(crate) _forget_text: Option<Task<()>>,
 
     // Text selection
     pub(crate) selection: Option<TextSelection>,
@@ -397,6 +401,7 @@ impl PdfViewer {
             signal,
             epoch: 0,
             cache: Default::default(),
+            resting: Default::default(),
             trash: Vec::new(),
             last_layout: RefCell::new(None),
             last_scroll_y: 0.0,
@@ -413,6 +418,7 @@ impl PdfViewer {
             search_query: String::new(),
             search_match_case: false,
             search: Default::default(),
+            _forget_text: None,
             selection: None,
             press: None,
             is_selecting: false,

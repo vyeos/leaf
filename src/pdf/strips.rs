@@ -1,10 +1,10 @@
 //! Pages in strips of pixels, for a printer that is handed pictures.
 
-use super::document::Document;
+use super::{document::Document, render::LIMITED_IMAGE_CACHE};
 use std::{ffi::c_int, ops::Range};
 
 /// Draw for paper, and annotations and form fields as well.
-const FLAGS: c_int = 0x800 | 1;
+const FLAGS: c_int = 0x800 | 1 | LIMITED_IMAGE_CACHE;
 /// The page's bitmap: blue, green, red and an unused byte.
 const BGRX: c_int = 3;
 
@@ -32,7 +32,8 @@ pub struct PrintSize {
 impl Document {
     /// Draws `rows` of a page for the printer.
     pub fn print_strip(&mut self, index: usize, size: PrintSize, rows: Range<i32>) -> anyhow::Result<Strip> {
-        // Kept loaded for the next strip, and first to go after that.
+        // Kept loaded for the next strip, and first to go after that. What was
+        // read of the pages before goes now and then, too.
         let page = self.page(index, true)?;
         let (w, h) = (size.width, rows.len() as i32);
         let lib = self.library;
@@ -95,6 +96,21 @@ fn pack(pixels: &[u8], width: usize) -> Strip {
 mod tests {
     use super::*;
     use crate::pdf::fixtures::{self, TestPdf};
+
+    /// A long print lets go of the pages printed.
+    #[test]
+    fn printing_keeps_few_pages() {
+        let pdf = (0..6).fold(TestPdf::new(), |pdf, _| pdf.picture(2480, 3508));
+        fixtures::with(pdf, |doc| {
+            for page in 0..6 {
+                let size = PrintSize { width: 100, height: 130, turned: false };
+                for rows in [0..65, 65..130] {
+                    assert!(matches!(doc.print_strip(page, size, rows).unwrap(), Strip::Gray(_)));
+                }
+                assert!(doc.loaded.iter().map(|p| p.bytes).sum::<usize>() < 80 << 20);
+            }
+        });
+    }
 
     #[test]
     fn strips_make_up_the_page() {

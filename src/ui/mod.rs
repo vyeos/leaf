@@ -52,7 +52,7 @@ impl Render for PdfViewer {
         let visible: Vec<usize> = layout.visible(scroll_y, scroll_y + vh, 1).iter().map(|s| s.index).collect();
         let thumbs = (self.has_document() && self.sidebar_open && self.sidebar_tab == SidebarTab::Thumbnails)
             .then(|| self.visible_thumb_range());
-        self.plan_images(&layout, thumbs);
+        self.plan_images(&layout, thumbs, cx);
         self.empty_trash(window, cx);
 
         // The content: sidebar and pages (or the empty state). Focus lives in the

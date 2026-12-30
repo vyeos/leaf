@@ -256,7 +256,7 @@ fn a_document_whose_file_broke_stays_open() {
 fn a_thumbnail_does_not_push_out_the_pages_being_read() {
     let pdf = (0..8).fold(TestPdf::new(), |pdf, i| pdf.text(&[&format!("Page {i}")]));
     fixtures::with(pdf, |doc| {
-        let loaded = |doc: &Document| doc.loaded.iter().map(|&(i, _)| i).collect::<Vec<_>>();
+        let loaded = |doc: &Document| doc.loaded.iter().map(|p| p.index).collect::<Vec<_>>();
         for page in 0..4 {
             doc.page(page, false).unwrap();
         }
@@ -267,6 +267,42 @@ fn a_thumbnail_does_not_push_out_the_pages_being_read() {
         doc.page(1, true).unwrap();
         doc.page(2, false).unwrap();
         assert_eq!(loaded(doc), [6, 1, 3, 2]);
+    });
+}
+
+/// Two pages scanned at 300 dpi are as many as stay, and a larger one stays alone.
+#[test]
+fn pages_with_large_pictures_are_not_all_kept() {
+    let scan = |pdf: TestPdf| pdf.picture(2480, 3508);
+    let pdf = (0..4).fold(TestPdf::new().text(&["Text"]), |pdf, _| scan(pdf)).picture(3400, 4600);
+    fixtures::with(pdf, |doc| {
+        let loaded = |doc: &Document| doc.loaded.iter().map(|p| p.index).collect::<Vec<_>>();
+        doc.page(0, false).unwrap();
+        doc.page(1, false).unwrap();
+        assert_eq!(doc.loaded.iter().map(|p| p.bytes).collect::<Vec<_>>(), [0, 2480 * 3508 * 3]);
+        doc.page(2, false).unwrap();
+        assert_eq!(loaded(doc), [0, 1, 2]);
+        // For the sidebar: goes with the next, and pushes out none that is read.
+        doc.page(3, true).unwrap();
+        assert_eq!(loaded(doc), [3, 0, 1, 2]);
+        doc.page(4, false).unwrap();
+        assert_eq!(loaded(doc), [2, 4]);
+        // Not the one being drawn, whatever it takes.
+        doc.drawing = Some(2);
+        doc.page(5, false).unwrap();
+        assert_eq!(loaded(doc), [2, 5]);
+        doc.drawing = None;
+        doc.page(1, false).unwrap();
+        assert_eq!(loaded(doc), [1]);
+    });
+}
+
+/// PDFium keeps none of a picture this large, so neither is it counted.
+#[test]
+fn a_picture_drawn_in_rows_counts_for_nothing() {
+    fixtures::with(TestPdf::new().picture(4960, 7016), |doc| {
+        doc.page(0, false).unwrap();
+        assert_eq!(doc.loaded[0].bytes, 0);
     });
 }
 

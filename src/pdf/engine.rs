@@ -34,13 +34,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// With nothing to do for this long, the engine lets go of loaded pages and
-/// its drawing buffer.
+/// With nothing to do for this long, the engine has every document rest
+/// ([`Document::rest`]) and lets go of its drawing buffer.
 const IDLE_AFTER: Duration = Duration::from_secs(2);
 /// What PDFium may read of a file, and so keep in memory, before the document
-/// is opened afresh: while going through the text, and when idle.
+/// is opened afresh while going through the text.
 const SHED_READING: usize = 32 << 20;
-const SHED_IDLE: usize = 8 << 20;
 /// Pages that take longer than this to draw are slow: a small preview comes
 /// first, and tiles one at a time, so there is something to see.
 const SLOW: Duration = Duration::from_millis(40);
@@ -345,10 +344,7 @@ impl Worker {
             state = woken;
             if timeout.timed_out() {
                 drop(state);
-                for doc in self.docs.values_mut() {
-                    doc.unload_pages();
-                    doc.shed(SHED_IDLE);
-                }
+                self.docs.values_mut().for_each(Document::rest);
                 self.buffer = Vec::new();
                 give_back_memory();
                 rested = true;
@@ -371,9 +367,10 @@ impl Worker {
         let raster = subject.raster();
         let buffer = std::mem::take(&mut self.buffer);
         let started = Instant::now();
+        let drawing = Drawing::new(doc, raster, subject.area(), &self.shared.poke, buffer, passing);
+        // Only now: loading the page may have opened the document afresh.
         doc.drawing = Some(raster.page);
-        let drawn = Drawing::new(doc, raster, subject.area(), &self.shared.poke, buffer, passing)
-            .and_then(|drawing| self.finish(window, drawing));
+        let drawn = drawing.and_then(|drawing| self.finish(window, drawing));
         if let Some(doc) = self.docs.get_mut(&id) {
             doc.drawing = None;
         }

@@ -4,6 +4,7 @@
 //! - [`schedule`]: what it does next
 //! - [`library`]: finding and loading PDFium
 //! - [`document`]: opening a file, page sizes, properties
+//! - `pictures`: what a page's pictures take in memory
 //! - [`render`]: drawing part of a page (with reading-mode tints)
 //! - [`tiles`]: which parts pages are cut into
 //! - [`links`]: links to pages and to the web
@@ -20,6 +21,7 @@ mod engine;
 mod fixtures;
 mod library;
 mod links;
+mod pictures;
 mod render;
 mod schedule;
 mod search;

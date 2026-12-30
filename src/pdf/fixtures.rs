@@ -16,6 +16,8 @@ pub struct TestPdf {
     bookmarks: Vec<(String, usize)>,
     /// Each on a page, as its dictionary.
     links: Vec<(usize, String)>,
+    /// Each filling a page, with its size in pixels.
+    pictures: Vec<(usize, [usize; 2])>,
 }
 
 impl TestPdf {
@@ -33,6 +35,12 @@ impl TestPdf {
     pub fn text(self, lines: &[&str]) -> Self {
         let lines: String = lines.iter().map(|l| format!("({l}) Tj T* ")).collect();
         self.page(&format!("BT /F1 12 Tf 14 TL 72 720 Td {lines} ET"))
+    }
+
+    /// Adds a page filled by a black picture in color.
+    pub fn picture(mut self, width: usize, height: usize) -> Self {
+        self.pictures.push((self.pages.len(), [width, height]));
+        self.page("612 0 0 792 0 0 cm /Im0 Do")
     }
 
     /// Turns every page by `degrees`, and shows only `crop` of it.
@@ -56,10 +64,12 @@ impl TestPdf {
     }
 
     fn bytes(&self) -> Vec<u8> {
-        // Objects 1 to 4, then two for each page, then the bookmarks.
+        // Objects 1 to 4, then two for each page, then the bookmarks and the
+        // pictures.
         let n = self.pages.len();
         let page_id = |i: usize| 5 + i * 2;
         let mark_id = |i: usize| 5 + n * 2 + i;
+        let picture_id = |i: usize| mark_id(self.bookmarks.len()) + i;
         let kids: String = (0..n).map(|i| format!("{} 0 R ", page_id(i))).collect();
         let mut objects = vec![
             "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>".to_string(),
@@ -73,9 +83,11 @@ impl TestPdf {
         for (i, content) in self.pages.iter().enumerate() {
             let links: String = self.links.iter().filter(|(page, _)| *page == i).map(|(_, link)| link.as_str()).collect();
             let links = (0..n).rev().fold(links, |links, k| links.replace(&format!("PAGE{k}"), &format!("{} 0 R", page_id(k))));
+            let picture = self.pictures.iter().position(|(page, _)| *page == i);
+            let picture = picture.map_or(String::new(), |k| format!("/XObject << /Im0 {} 0 R >>", picture_id(k)));
             objects.push(format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R \
-                 /Resources << /Font << /F1 3 0 R >> >> /Annots [{links}] {} >>",
+                 /Resources << /Font << /F1 3 0 R >> {picture} >> /Annots [{links}] {} >>",
                 page_id(i) + 1,
                 self.page_extra
             ));
@@ -84,6 +96,15 @@ impl TestPdf {
         for (i, (title, page)) in self.bookmarks.iter().enumerate() {
             let next = if i + 1 < self.bookmarks.len() { format!("/Next {} 0 R", mark_id(i + 1)) } else { String::new() };
             objects.push(format!("<< /Title ({title}) /Parent 4 0 R /Dest [{} 0 R /Fit] {next} >>", page_id(*page)));
+        }
+        for (_, [w, h]) in &self.pictures {
+            // Runs of 128 zeros.
+            let data = "8100".repeat((w * h * 3).div_ceil(128));
+            objects.push(format!(
+                "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 \
+                 /Filter [/ASCIIHexDecode /RunLengthDecode] /Length {} >>\nstream\n{data}\nendstream",
+                data.len()
+            ));
         }
 
         let mut out = b"%PDF-1.7\n".to_vec();

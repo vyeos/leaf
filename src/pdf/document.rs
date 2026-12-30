@@ -4,7 +4,10 @@
 //! handles make [`Document`] neither `Send` nor `Sync`, so the compiler keeps
 //! it there.
 
-use super::library::{Library, library};
+use super::{
+    library::{Library, library},
+    pictures::decoded_bytes,
+};
 use std::{
     ffi::{c_int, c_uchar, c_ulong, c_void},
     fs::File,
@@ -19,6 +22,14 @@ use std::{
 /// again at another place or size. The engine lets them go when idle. One more
 /// than the previews ahead, so that they don't push out the page on screen.
 const LOADED_PAGES: usize = 4;
+/// What the pictures on them may take together: two pages scanned in color at
+/// 300 dpi, or one with more than that.
+const LOADED_BYTES: usize = 64 << 20;
+/// What PDFium may read of a file, and so keep in memory, before the next page
+/// it loads to draw has the document opened afresh: see [`Document::shed`].
+const SHED_DRAWING: usize = 64 << 20;
+/// The same for a document nobody is drawing: [`Document::rest`].
+const SHED_RESTING: usize = 8 << 20;
 
 /// Why a document could not be opened, phrased for the user.
 #[derive(Debug)]
@@ -107,6 +118,14 @@ unsafe extern "C" fn read_block(param: *mut c_void, at: c_ulong, out: *mut c_uch
 /// A loaded page's handle.
 pub(super) type PageHandle = *mut c_void;
 
+/// A page kept loaded.
+pub(super) struct LoadedPage {
+    pub(super) index: usize,
+    handle: PageHandle,
+    /// About what its pictures take once drawn.
+    pub(super) bytes: usize,
+}
+
 pub struct Document {
     pub(super) library: Library,
     pub(super) handle: *mut c_void,
@@ -117,7 +136,7 @@ pub struct Document {
     form_info: *mut [u64; 128],
     access: *mut FileAccess,
     /// Loaded pages, the first to go at the start.
-    pub(super) loaded: Vec<(usize, PageHandle)>,
+    pub(super) loaded: Vec<LoadedPage>,
     /// A page being drawn in steps: not to be closed meanwhile.
     pub(super) drawing: Option<usize>,
     /// To open it afresh with: see [`Self::shed`].
@@ -266,32 +285,42 @@ impl Document {
 
     /// A page, loaded if it isn't, kept for the next use. `passing`: it isn't
     /// likely to be used again, so it is the first to go when there are too many.
+    ///
+    /// Loading one may open the document afresh, which closes all other pages,
+    /// but never while one is being drawn.
     pub(super) fn page(&mut self, index: usize, passing: bool) -> anyhow::Result<PageHandle> {
-        if let Some(at) = self.loaded.iter().position(|&(i, _)| i == index) {
+        if let Some(at) = self.loaded.iter().position(|p| p.index == index) {
             if passing {
-                return Ok(self.loaded[at].1);
+                return Ok(self.loaded[at].handle);
             }
             let page = self.loaded.remove(at);
+            let handle = page.handle;
             self.loaded.push(page);
-            return Ok(page.1);
+            return Ok(handle);
         }
-        while self.loaded.len() >= LOADED_PAGES {
-            let Some(at) = self.loaded.iter().position(|&(i, _)| Some(i) != self.drawing) else { break };
-            let (_, page) = self.loaded.remove(at);
-            self.close_page(page);
+        // Here and not before every drawing: a page that is loaded needs
+        // nothing more from the file.
+        self.shed(SHED_DRAWING);
+        let handle = self.load_page(index)?;
+        let bytes = decoded_bytes(self.library, handle);
+        // One in passing goes with the next, so it pushes out none that is read.
+        let room = LOADED_BYTES.saturating_sub(if passing { 0 } else { bytes });
+        while self.loaded.len() >= LOADED_PAGES || self.loaded.iter().map(|p| p.bytes).sum::<usize>() > room {
+            let Some(at) = self.loaded.iter().position(|p| Some(p.index) != self.drawing) else { break };
+            let page = self.loaded.remove(at);
+            self.close_page(page.handle);
         }
-        let page = self.load_page(index)?;
-        self.loaded.insert(if passing { 0 } else { self.loaded.len() }, (index, page));
-        Ok(page)
+        self.loaded.insert(if passing { 0 } else { self.loaded.len() }, LoadedPage { index, handle, bytes });
+        Ok(handle)
     }
 
     /// Runs `f` on a page without keeping it loaded, so reading through the
     /// document doesn't push out the pages on screen.
     pub(super) fn with_page<T>(&mut self, index: usize, f: impl FnOnce(&Self, PageHandle) -> T) -> anyhow::Result<T> {
         // A page being drawn is in the middle of something: load it again.
-        let loaded = self.loaded.iter().find(|&&(i, _)| i == index && Some(i) != self.drawing);
-        if let Some(&(_, page)) = loaded {
-            return Ok(f(self, page));
+        let loaded = self.loaded.iter().find(|p| p.index == index && Some(index) != self.drawing);
+        if let Some(page) = loaded {
+            return Ok(f(self, page.handle));
         }
         let page = self.load_page(index)?;
         let out = f(self, page);
@@ -301,8 +330,18 @@ impl Document {
 
     /// Lets go of the loaded pages and the pictures they keep.
     pub(super) fn unload_pages(&mut self) {
-        for (_, page) in std::mem::take(&mut self.loaded) {
-            self.close_page(page);
+        for page in std::mem::take(&mut self.loaded) {
+            self.close_page(page.handle);
+        }
+    }
+
+    /// Lets go of all that can be read again: the loaded pages, and what
+    /// PDFium keeps of the file beyond a little. Not while a page is being
+    /// drawn, which needs both.
+    pub fn rest(&mut self) {
+        if self.drawing.is_none() {
+            self.unload_pages();
+            self.shed(SHED_RESTING);
         }
     }
 
@@ -393,7 +432,63 @@ impl Drop for Document {
 
 #[cfg(test)]
 mod tests {
-    use super::readable_date;
+    use super::{Document, SHED_DRAWING, SHED_RESTING, readable_date};
+    use crate::pdf::fixtures::{self, TestPdf};
+
+    fn loaded(doc: &Document) -> Vec<usize> {
+        doc.loaded.iter().map(|p| p.index).collect()
+    }
+
+    /// As if this much of the file had been read.
+    fn read(doc: &mut Document, bytes: usize) {
+        // SAFETY: the document's own, and PDFium isn't reading now.
+        unsafe { (*doc.access).taken = bytes };
+    }
+
+    fn was_read(doc: &Document) -> usize {
+        // SAFETY: as above.
+        unsafe { (*doc.access).taken }
+    }
+
+    #[test]
+    fn what_was_read_goes_between_pages() {
+        let pdf = (0..4).fold(TestPdf::new(), |pdf, i| pdf.text(&[&format!("Page {i}")]));
+        fixtures::with(pdf, |doc| {
+            doc.page(0, false).unwrap();
+            read(doc, SHED_DRAWING);
+            doc.page(1, false).unwrap();
+            assert_eq!(loaded(doc), [0, 1]);
+
+            // A page that is there already needs nothing of the file.
+            read(doc, SHED_DRAWING + 1);
+            doc.page(0, false).unwrap();
+            assert_eq!(loaded(doc), [1, 0]);
+            // One being drawn has to stay as it is.
+            doc.drawing = Some(0);
+            doc.page(2, false).unwrap();
+            assert_eq!(loaded(doc), [1, 0, 2]);
+            doc.drawing = None;
+            doc.page(3, false).unwrap();
+            assert_eq!(loaded(doc), [3]);
+            assert!(was_read(doc) < SHED_DRAWING);
+            assert_eq!(doc.page_text(1).unwrap().trim(), "Page 1");
+        });
+    }
+
+    #[test]
+    fn a_document_at_rest_keeps_little() {
+        fixtures::with(TestPdf::new().text(&["One"]).text(&["Two"]), |doc| {
+            doc.page(0, false).unwrap();
+            read(doc, SHED_RESTING + 1);
+            doc.drawing = Some(0);
+            doc.rest();
+            assert_eq!((loaded(doc), was_read(doc)), (vec![0], SHED_RESTING + 1));
+            doc.drawing = None;
+            doc.rest();
+            assert!(loaded(doc).is_empty() && was_read(doc) < SHED_RESTING);
+            assert_eq!(doc.page_text(1).unwrap().trim(), "Two");
+        });
+    }
 
     #[test]
     fn dates_as_people_write_them() {

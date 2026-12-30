@@ -9,7 +9,11 @@ use super::{Layout, PdfViewer, ViewMode, selection::merge_into_lines};
 use crate::pdf::{CharRange, NormRect, Query, TextIndex, engine};
 use crate::ui::input::{InputEvent, TextInput};
 use gpui::*;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+/// How long after the find bar closes the document's text is kept, to find
+/// something else in without reading it again.
+const TEXT_KEPT_FOR: Duration = Duration::from_secs(60);
 
 /// The results for the current query, as they come in.
 #[derive(Default)]
@@ -90,6 +94,7 @@ impl PdfViewer {
         self.search_input.update(cx, |input, cx| input.select_all_text(cx));
         if !was_open {
             self.search.origin = self.current_page;
+            self._forget_text = None;
             self.read_text();
             // The query may be left from another document.
             if self.search.query.is_none() {
@@ -105,6 +110,11 @@ impl PdfViewer {
         if let Some(doc) = &self.doc {
             engine().stop_reading(&doc.handle);
         }
+        self._forget_text = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TEXT_KEPT_FOR).await;
+            // The results stay.
+            _ = this.update(cx, |this, _| this.doc.as_mut().map(|doc| doc.text = None));
+        }));
         self.focus_handle.focus(window, cx);
         cx.notify();
     }

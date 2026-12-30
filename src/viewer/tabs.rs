@@ -3,9 +3,13 @@
 //!
 //! The viewer's own fields always hold the active tab's document. The other
 //! tabs keep theirs parked in a [`TabState`]; switching swaps the two, so a tab
-//! comes back with its scroll position as it left it. A parked tab keeps a few
-//! thumbnails near its page, and the last two what they had on screen as well,
-//! so tabs in the background cost little memory.
+//! comes back with its scroll position as it left it. The last two tabs parked
+//! keep what they had on screen and a few thumbnails near their page, the others
+//! only the thumbnail of the page itself, and none the document's text or what
+//! PDFium has loaded of it. So tabs in the background cost little memory.
+//!
+//! Their files stay open. That takes well under 1 MB each, and a file that was
+//! changed, moved or deleted meanwhile can still be read on.
 //!
 //! A window always has at least one tab. A tab can be empty (the welcome page,
 //! with the recent files): opening a file there fills it, and closing the last
@@ -27,10 +31,11 @@ use std::{
 
 static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Thumbnails either side of its page that a tab in the background keeps.
-const PARKED_THUMBS: usize = 6;
-/// Tabs in the background that keep what they had on screen: those left last.
+/// Tabs in the background that keep what they had on screen, and thumbnails:
+/// those left last.
 const PARKED_SHARP: usize = 2;
+/// Thumbnails either side of its page that such a tab keeps.
+const PARKED_THUMBS: usize = 6;
 
 pub struct Tab {
     /// Stable across reordering; names the tab's elements and drags.
@@ -82,18 +87,30 @@ impl TabState {
         }
     }
 
-    /// Takes out the images a tab in the background doesn't need: all but the
-    /// tiles that were `on_screen` and a few thumbnails. Coming back shows that
-    /// at once; the rest is drawn again.
+    /// Takes out what a tab in the background doesn't need, and gives back the
+    /// images: all but the tiles that were `on_screen` and a few thumbnails.
+    /// Coming back shows that at once; the rest is drawn again.
     fn trim_for_background(&mut self, on_screen: &HashSet<TileKey>) -> Vec<Rc<GpuImage>> {
-        let page = self.current_page;
-        let tiles = self.cache.tiles.extract_if(|key, _| !on_screen.contains(key)).map(|(_, t)| t);
-        let thumbs = self.cache.thumbs.extract_if(|p, _| p.abs_diff(page) > PARKED_THUMBS).map(|(_, (_, t))| t);
-        let gone = tiles.chain(thumbs).collect();
-        // Characters and links are soon read again.
+        // Text, characters and links are soon read again.
         self.cache.chars = Default::default();
         self.cache.links = Default::default();
-        gone
+        if let Some(doc) = &mut self.doc {
+            doc.text = None;
+        }
+        self.keep_images(PARKED_THUMBS, |key| on_screen.contains(key))
+    }
+
+    /// Takes out the images that a tab left longer ago doesn't need: all but
+    /// its page's thumbnail, which stands in when it comes back.
+    fn trim_further(&mut self) -> Vec<Rc<GpuImage>> {
+        self.keep_images(0, |_| false)
+    }
+
+    fn keep_images(&mut self, thumbs_around: usize, keep: impl Fn(&TileKey) -> bool) -> Vec<Rc<GpuImage>> {
+        let page = self.current_page;
+        let tiles = self.cache.tiles.extract_if(|key, _| !keep(key)).map(|(_, t)| t);
+        let thumbs = self.cache.thumbs.extract_if(|p, _| p.abs_diff(page) > thumbs_around).map(|(_, (_, t))| t);
+        tiles.chain(thumbs).collect()
     }
 }
 
@@ -134,6 +151,8 @@ impl PdfViewer {
         self.remember_doc_state(cx);
         if let Some(doc) = &self.doc {
             engine().stop_reading(&doc.handle);
+            // Without waiting for the engine to have nothing to do.
+            engine().ask_later(&doc.handle, |doc| doc.rest());
         }
         let on_screen = self.tiles_on_screen();
         let mut state = TabState::empty(self.tone);
@@ -145,7 +164,7 @@ impl PdfViewer {
         let mut parked: Vec<_> = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).collect();
         parked.sort_by_key(|t| std::cmp::Reverse(t.parked));
         for tab in parked.into_iter().skip(PARKED_SHARP) {
-            gone.extend(std::mem::take(&mut tab.cache.tiles).into_values());
+            gone.extend(tab.trim_further());
         }
         self.free_images(gone);
     }
@@ -356,5 +375,37 @@ impl PdfViewer {
             }
             crate::window_came(cx);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GpuImage, TabState};
+    use crate::pdf::{PageTone, Raster, TileKey};
+    use gpui::RenderImage;
+    use image::{Frame, RgbaImage};
+    use std::{collections::HashSet, rc::Rc, sync::Arc};
+
+    #[test]
+    fn tabs_left_longer_ago_keep_one_thumbnail() {
+        let image = || Rc::new(GpuImage::new(Arc::new(RenderImage::new(vec![Frame::new(RgbaImage::new(1, 1))]))));
+        let tile = |page| TileKey { raster: Raster { page, w: 800, h: 1000 }, col: 0, row: 0 };
+        let mut tab = TabState::empty(PageTone::Light);
+        tab.current_page = 10;
+        tab.cache.tiles.extend((9..13).map(|page| (tile(page), image())));
+        tab.cache.thumbs.extend((0..30).map(|page| (page, (100, image()))));
+        let kept = |tab: &TabState| {
+            let mut thumbs: Vec<_> = tab.cache.thumbs.keys().copied().collect();
+            thumbs.sort();
+            (tab.cache.tiles.len(), thumbs)
+        };
+
+        let gone = tab.trim_for_background(&HashSet::from([tile(10), tile(11)]));
+        assert_eq!(kept(&tab), (2, (4..=16).collect()));
+        assert_eq!(gone.len(), 2 + 17);
+        let gone = tab.trim_further();
+        assert_eq!(kept(&tab), (0, vec![10]));
+        assert_eq!(gone.len(), 2 + 12);
+        assert!(tab.trim_further().is_empty());
     }
 }
