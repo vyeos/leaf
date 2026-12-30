@@ -21,7 +21,18 @@ env:
   PDFIUM_VERSION: chromium/8125
 
 jobs:
+  # Not for pull requests from forks: whoever sends one decides what it runs, so they always go to GitHub's machine.
+  machine:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/machine.yml
+    permissions: {}
+    secrets:
+      RUNNERS_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+
+  # Windows on the owner's laptop when it is free (see machine.yml).
   build:
+    needs: machine
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +46,8 @@ jobs:
           - os: macos-latest
             pdfium: pdfium-mac-univ.tgz
             lib: lib
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'windows-latest' && needs.machine.outputs.windows || matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +59,9 @@ jobs:
             libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
 
       - uses: dtolnay/rust-toolchain@stable
+      # The laptop keeps its build folder.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Download PDFium
         shell: bash
